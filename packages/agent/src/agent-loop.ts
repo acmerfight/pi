@@ -535,9 +535,11 @@ async function executeToolCallsParallel(
 		}
 	}
 
-	const orderedFinalizedCalls = await Promise.all(
-		finalizedCalls.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(entry))),
-	);
+	const orderedFinalizedCalls = signal?.aborted
+		? finalizedCalls.filter((entry): entry is FinalizedToolCallOutcome => typeof entry !== "function")
+		: await Promise.all(
+				finalizedCalls.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(entry))),
+			);
 	const messages: ToolResultMessage[] = [];
 	for (const finalized of orderedFinalizedCalls) {
 		const toolResultMessage = createToolResultMessage(finalized);
