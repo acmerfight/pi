@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../harness.ts";
+import { createHarness, getMessageText, type Harness } from "../harness.ts";
 
 describe("#33 parallel preflight abort", () => {
 	const harnesses: Harness[] = [];
@@ -16,6 +16,7 @@ describe("#33 parallel preflight abort", () => {
 	it("does not start prepared tools after a later preflight aborts", async () => {
 		const executions: string[] = [];
 		const preflights: string[] = [];
+		const resultHooks: string[] = [];
 		const externalWrite: AgentTool = {
 			name: "external_write",
 			label: "External write",
@@ -37,6 +38,9 @@ describe("#33 parallel preflight abort", () => {
 						preflights.push(value);
 						if (value === "second") ctx.abort();
 					});
+					pi.on("tool_result", async (event) => {
+						resultHooks.push(event.toolCallId);
+					});
 				},
 			],
 		});
@@ -52,5 +56,17 @@ describe("#33 parallel preflight abort", () => {
 
 		expect(preflights).toEqual(["first", "second"]);
 		expect(executions).toEqual([]);
+		expect(resultHooks).toEqual([]);
+
+		const starts = harness.eventsOfType("tool_execution_start");
+		const ends = harness.eventsOfType("tool_execution_end");
+		expect(starts).toHaveLength(2);
+		expect(ends).toHaveLength(2);
+		expect(new Set(ends.map((event) => event.toolCallId))).toEqual(new Set(starts.map((event) => event.toolCallId)));
+		expect(ends.every((event) => event.isError)).toBe(true);
+
+		const toolResults = harness.session.messages.filter((message) => message.role === "toolResult");
+		expect(toolResults.map((message) => message.toolCallId)).toEqual(starts.map((event) => event.toolCallId));
+		expect(toolResults.map(getMessageText)).toEqual(["Operation aborted", "Operation aborted"]);
 	});
 });
