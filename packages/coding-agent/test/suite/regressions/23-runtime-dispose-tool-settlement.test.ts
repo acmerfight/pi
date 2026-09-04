@@ -9,9 +9,6 @@ import {
 } from "../../../src/core/agent-session-runtime.ts";
 import { createHarness, type Harness } from "../harness.ts";
 
-const INTERRUPTED_TOOL_RESULT =
-	"Tool execution was interrupted before its result was recorded. Completion is unknown; verify before retrying.";
-
 describe("acmerfight/pi#23: runtime disposal during tool execution", () => {
 	const harnesses: Harness[] = [];
 
@@ -41,7 +38,7 @@ describe("acmerfight/pi#23: runtime disposal during tool execution", () => {
 		};
 	}
 
-	it("persists a tool result when abort settles within the grace period", async () => {
+	it("persists the aborted tool turn before disconnecting the session", async () => {
 		let markToolStarted!: () => void;
 		const toolStarted = new Promise<void>((resolve) => {
 			markToolStarted = resolve;
@@ -78,44 +75,4 @@ describe("acmerfight/pi#23: runtime disposal during tool execution", () => {
 			isError: true,
 		});
 	});
-
-	it("records an interrupted result when a tool ignores cancellation", async () => {
-		let markToolStarted!: () => void;
-		const toolStarted = new Promise<void>((resolve) => {
-			markToolStarted = resolve;
-		});
-		let releaseTool!: (result: AgentToolResult<unknown>) => void;
-		const tool: AgentTool = {
-			name: "wait",
-			label: "Wait",
-			description: "Ignore cancellation until released",
-			parameters: Type.Object({}),
-			execute: () =>
-				new Promise<AgentToolResult<unknown>>((resolve) => {
-					releaseTool = resolve;
-					markToolStarted();
-				}),
-		};
-		const { harness, runtime } = await createRuntime(tool);
-		harness.setResponses([fauxAssistantMessage(fauxToolCall("wait", {}), { stopReason: "toolUse" })]);
-
-		const prompt = runtime.session.prompt("run tool");
-		await toolStarted;
-		await runtime.dispose();
-
-		const persistedMessages = harness.sessionManager
-			.getEntries()
-			.filter((entry) => entry.type === "message")
-			.map((entry) => entry.message);
-		expect(persistedMessages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
-		expect(persistedMessages[2]).toMatchObject({
-			role: "toolResult",
-			content: [{ type: "text", text: INTERRUPTED_TOOL_RESULT }],
-			isError: true,
-		});
-
-		releaseTool({ content: [{ type: "text", text: "completed" }], details: {} });
-		await prompt;
-		expect(harness.sessionManager.getEntries().filter((entry) => entry.type === "message")).toHaveLength(3);
-	}, 2_000);
 });

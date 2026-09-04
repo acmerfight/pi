@@ -1,6 +1,5 @@
 import { constants, copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { basename, join, parse, resolve } from "node:path";
-import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { resolvePath } from "../utils/paths.ts";
 import type { AgentSession } from "./agent-session.ts";
 import type { AgentSessionRuntimeDiagnostic, AgentSessionServices } from "./agent-session-services.ts";
@@ -14,10 +13,6 @@ import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CreateAgentSessionResult } from "./sdk.ts";
 import { assertSessionCwdExists } from "./session-cwd.ts";
 import { SessionManager } from "./session-manager.ts";
-
-const DISPOSE_SETTLEMENT_GRACE_MS = 250;
-const INTERRUPTED_TOOL_RESULT =
-	"Tool execution was interrupted before its result was recorded. Completion is unknown; verify before retrying.";
 
 /**
  * Result returned by runtime creation.
@@ -180,41 +175,6 @@ export class AgentSessionRuntime {
 		});
 		this.beforeSessionInvalidate?.();
 		this.session.dispose();
-	}
-
-	private persistInterruptedToolResults(): void {
-		const messages = this.session.messages;
-		const completedToolCallIds = new Set<string>();
-		let index = messages.length - 1;
-
-		while (index >= 0) {
-			const message = messages[index];
-			if (message.role !== "toolResult") {
-				break;
-			}
-			completedToolCallIds.add(message.toolCallId);
-			index--;
-		}
-
-		const assistantMessage = messages[index];
-		if (!assistantMessage || assistantMessage.role !== "assistant") {
-			return;
-		}
-
-		for (const toolCall of assistantMessage.content) {
-			if (toolCall.type !== "toolCall" || completedToolCallIds.has(toolCall.id)) {
-				continue;
-			}
-			const toolResult: ToolResultMessage<unknown> = {
-				role: "toolResult",
-				toolCallId: toolCall.id,
-				toolName: toolCall.name,
-				content: [{ type: "text", text: INTERRUPTED_TOOL_RESULT }],
-				isError: true,
-				timestamp: Date.now(),
-			};
-			this.session.sessionManager.appendMessage(toolResult);
-		}
 	}
 
 	private apply(result: CreateAgentSessionRuntimeResult): void {
@@ -444,23 +404,11 @@ export class AgentSessionRuntime {
 	}
 
 	async dispose(): Promise<void> {
+		await this.session.abort();
 		await emitSessionShutdownEvent(this.session.extensionRunner, {
 			type: "session_shutdown",
 			reason: "quit",
 		});
-		let timeout: ReturnType<typeof setTimeout> | undefined;
-		const settled = await Promise.race([
-			this.session.abort().then(() => true),
-			new Promise<false>((resolve) => {
-				timeout = setTimeout(() => resolve(false), DISPOSE_SETTLEMENT_GRACE_MS);
-			}),
-		]);
-		if (!settled) {
-			this.persistInterruptedToolResults();
-		}
-		if (timeout !== undefined) {
-			clearTimeout(timeout);
-		}
 		this.beforeSessionInvalidate?.();
 		this.session.dispose();
 	}
