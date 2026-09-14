@@ -686,7 +686,10 @@ export async function runTools<TContext extends object | undefined>(
 	const tools = config.tools.filter((tool) => active.has(tool.name));
 	const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));
 	const toolContext = await resolveToolContext(lane, drive);
-	return run.settings.toolExecution === "sequential"
+	const requiresSequential = batch.calls.some(
+		(call) => toolsByName.get(toolCallFor(sources, call).name)?.executionMode === "sequential",
+	);
+	return run.settings.toolExecution === "sequential" || requiresSequential
 		? runSequential(lane, drive, current.run, sources, { tools, toolsByName, toolContext }, recovery)
 		: runParallel(lane, drive, current.run, sources, tools, toolsByName, toolContext, recovery);
 }
