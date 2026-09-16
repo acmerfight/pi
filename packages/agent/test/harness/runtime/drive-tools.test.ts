@@ -51,6 +51,7 @@ interface Fixture {
 interface FixtureOptions {
 	calls: Array<{ name: string; value?: string }>;
 	tools?: AgentHarnessTool<undefined>[];
+	activeToolNames?: string[];
 	mode?: "sequential" | "parallel";
 	stopReason?: "toolUse" | "length";
 	callStates?: (resultEntryIds: string[]) => ToolCall[];
@@ -153,7 +154,7 @@ async function createFixture(options: FixtureOptions): Promise<Fixture> {
 	const configuration: LaneConfiguration = {
 		model: { provider: model.provider, modelId: model.id },
 		thinkingLevel: "off",
-		activeToolNames: options.calls.map(({ name }) => name),
+		activeToolNames: options.activeToolNames ?? options.calls.map(({ name }) => name),
 	};
 	const assistant = fauxAssistantMessage(
 		options.calls.map(({ name, value = name }, index) => fauxToolCall(name, { value }, { id: `call-${index}` })),
@@ -277,6 +278,78 @@ afterEach(async () => {
 });
 
 describe("durable tool batch", () => {
+	// acmerfight/pi#43
+	it.each([
+		["serializes repeated calls to a sequential tool", "parallel", "a", ["a", "a"], false, 1],
+		["serializes a mixed batch when its later tool requires it", "parallel", "b", ["a", "b"], false, 1],
+		["serializes safe replay when a called tool requires it", "parallel", "b", ["a", "b"], true, 1],
+		["keeps parallel execution when the sequential tool is not called", "parallel", "unused", ["a", "b"], false, 2],
+		["keeps parallel execution for parallel tools", "parallel", undefined, ["a", "b"], false, 2],
+		["honors global sequential mode for parallel tools", "sequential", undefined, ["a", "b"], false, 1],
+	] as const)("%s", async (_name, mode, sequentialTool, names, recovery, expectedConcurrency) => {
+		let active = 0;
+		let peak = 0;
+		let counter = 0;
+		const tools = ["a", "b", "unused"].map((name) => ({
+			...tool(
+				name,
+				async () => {
+					active += 1;
+					peak = Math.max(peak, active);
+					const before = counter;
+					await new Promise((resolve) => setTimeout(resolve, 10));
+					counter = before + 1;
+					active -= 1;
+					return { content: [{ type: "text", text: "incremented" }], details: {} };
+				},
+				"safe",
+			),
+			executionMode: name === sequentialTool ? ("sequential" as const) : ("parallel" as const),
+		}));
+		const fixture = await createFixture({
+			calls: names.map((name) => ({ name })),
+			tools,
+			activeToolNames: tools.map(({ name }) => name),
+			mode,
+			...(recovery
+				? {
+						callStates: (ids: string[]) =>
+							ids.map((resultEntryId, sourceIndex) => ({
+								status: "effect_pending" as const,
+								sourceIndex,
+								resultEntryId,
+								replay: "safe" as const,
+							})),
+						extraWrites: ({ operationId }: { operationId: string }) =>
+							names.map((value, sourceIndex) =>
+								storedValues.setValue(storedValues.operationToolArgs(operationId, "turn-1", sourceIndex), {
+									value,
+								}),
+							),
+					}
+				: {}),
+		});
+
+		vi.useFakeTimers();
+		try {
+			const running = driveTools(fixture);
+			await vi.runAllTimersAsync();
+			await running;
+			expect(peak).toBe(expectedConcurrency);
+			expect(counter).toBe(expectedConcurrency === 1 ? 2 : 1);
+			for (const id of fixture.resultEntryIds) {
+				const entry = await fixture.session.getEntry(id, BACKGROUND_CONTEXT);
+				expect(entry?.type === "message" ? entry.message : undefined).toMatchObject({
+					role: "toolResult",
+					isError: false,
+				});
+			}
+			await expectProjectionRestores(fixture);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("executes a sequential batch with memos, checkpoints, hooks, usage, and source-order placement", async () => {
 		let contextResolutions = 0;
 		let lateInvocation: AgentHarnessToolInvocation | undefined;
