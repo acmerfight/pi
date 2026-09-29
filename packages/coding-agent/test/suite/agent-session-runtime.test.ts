@@ -213,6 +213,89 @@ describe("AgentSessionRuntime characterization", () => {
 		]);
 	});
 
+	// Regression: https://github.com/acmerfight/pi/issues/48
+	it.each(["resume", "import"] as const)(
+		"retains settled tool results when %s reopens the current session",
+		async (method) => {
+			const started = Promise.withResolvers<void>();
+			const { runtime, faux } = await createRuntimeForTest((pi) => {
+				pi.registerTool({
+					name: "block",
+					label: "Block",
+					description: "Wait for cancellation",
+					parameters: Type.Object({}),
+					execute: (_id, _args, signal) =>
+						new Promise<AgentToolResult<unknown>>((resolve) => {
+							signal?.addEventListener(
+								"abort",
+								() =>
+									resolve({
+										content: [{ type: "text", text: "settled-result-marker" }],
+										details: {},
+									}),
+								{ once: true },
+							);
+							started.resolve();
+						}),
+				});
+			});
+			faux.setResponses([fauxAssistantMessage(fauxToolCall("block", {}), { stopReason: "toolUse" })]);
+			const prompt = runtime.session.prompt("start the tool");
+			await started.promise;
+			const path = runtime.session.sessionFile!;
+			if (method === "resume") await runtime.switchSession(path);
+			else await runtime.importFromJsonl(path);
+			await prompt;
+			const disk = SessionManager.open(path)
+				.getBranch()
+				.filter((entry) => entry.type === "message")
+				.map((entry) => entry.message);
+			expect(disk.some((message) => message.role === "toolResult")).toBe(true);
+			expect(runtime.session.messages.filter((message) => message.role === "toolResult")).toEqual(
+				disk.filter((message) => message.role === "toolResult"),
+			);
+			await runtime.session.bindExtensions({});
+			let requestContainsResult = false;
+			faux.setResponses([
+				(context) => {
+					requestContainsResult = context.messages.some(
+						(message) =>
+							message.role === "toolResult" &&
+							message.content.some((part) => part.type === "text" && part.text === "settled-result-marker"),
+					);
+					return fauxAssistantMessage("continued");
+				},
+			]);
+			await runtime.session.prompt("continue");
+			expect(requestContainsResult).toBe(true);
+			const continuedBranch = SessionManager.open(path).getBranch();
+			expect(continuedBranch.some((entry) => entry.type === "message" && entry.message.role === "toolResult")).toBe(
+				true,
+			);
+		},
+	);
+
+	it.each(["resume", "import"] as const)(
+		// Regression: https://github.com/acmerfight/pi/issues/48
+		"retains shutdown entries when %s reopens the current session",
+		async (method) => {
+			const { runtime } = await createRuntimeForTest((pi) => {
+				pi.on("session_shutdown", (event) => {
+					if (event.reason === "resume") pi.appendEntry("shutdown-marker", { saved: true });
+				});
+			});
+			await runtime.session.prompt("hello");
+			const path = runtime.session.sessionFile!;
+			if (method === "resume") await runtime.switchSession(path);
+			else await runtime.importFromJsonl(path);
+			const marker = SessionManager.open(path)
+				.getBranch()
+				.find((entry) => entry.type === "custom" && entry.customType === "shutdown-marker");
+			expect(marker).toBeDefined();
+			expect(runtime.session.sessionManager.getBranch()).toContainEqual(marker);
+		},
+	);
+
 	it("preserves an existing session when importing a file with the same name", async () => {
 		const { runtime, tempDir } = await createRuntimeForTest(() => {});
 		const sessionDir = runtime.session.sessionManager.getSessionDir();

@@ -210,6 +210,10 @@ export class AgentSessionRuntime {
 		const sessionManager = SessionManager.open(sessionPath, undefined, options?.cwdOverride);
 		assertSessionCwdExists(sessionManager, this.cwd);
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
+		// Teardown can append tool results and shutdown entries to the session being reopened.
+		if (previousSessionFile && sessionManager.getSessionFile() === previousSessionFile) {
+			sessionManager.setSessionFile(previousSessionFile);
+		}
 		this.apply(
 			await this.createRuntime({
 				cwd: sessionManager.getCwd(),
@@ -389,6 +393,10 @@ export class AgentSessionRuntime {
 		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
 		assertSessionCwdExists(sessionManager, this.cwd);
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
+		// Teardown can append tool results and shutdown entries to the session being reopened.
+		if (previousSessionFile && sessionManager.getSessionFile() === previousSessionFile) {
+			sessionManager.setSessionFile(previousSessionFile);
+		}
 		this.apply(
 			await this.createRuntime({
 				cwd: sessionManager.getCwd(),
