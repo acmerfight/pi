@@ -1782,3 +1782,178 @@ The head's bench with the restart (`query-facade.ts <via> 1000 21`; the facades 
   (compiled code, the reload's records), not something per reader.
 - The direct per-read spread (89 to 110 µs) is again the measure's noise: facade and chain do that work and more.
 
+## Followed members (2026-11-29; ERNDL-1242)
+
+What a holder that never looks at a list costs, and what followed members cost an object that has none. Review round
+2: A = origin/main `70cfa42bc`, B = rw-1242 `bfff13021` on it. Same machine (slayer, Node 26.11.1), one `heavy.sh bench`
+run (bench CPUs 0-7, peak 1-minute load 15.0), A and B alternating; the unread-list bench file copied into A's checkout
+for its side. Log: `/tmp/rework/1242/bench-r2.log`.
+
+**The unread list** (`apps/p3/bench/notes-unread-list.ts`: one notebook, Ann watching her list and writing; a client
+admitted as session s1's worker holds it without reading `list` (`held`), watches it (`read`) or does not hold it
+(`none`); 50 seed notes, then 1,000 more; each mode its own process; round 1's two rounds and this run agree exactly).
+Since ERNDL-1177 a list follows each write by keyed statements, so a list's cost per write shows as statements and rows
+read, not query runs (0 on both sides):
+
+| mode | statements A | statements B | rows read A | rows read B | bytes to the agent A | B | heap growth A | B | agent's rows A | B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| none | 3,000 | 3,000 | 1,000 | 1,000 | 0 | 0 | 5.58 MiB | 5.58 MiB | none | none |
+| held | 4,000 | 3,000 | 2,000 | 1,000 | 294,914 | 0 | 10.57 MiB | 5.59 MiB | 1,050 | none |
+| read | 4,000 | 4,000 | 2,000 | 2,000 | 294,914 | 294,914 | 10.57 MiB | 10.36 MiB | 1,050 | 1,050 |
+
+A holder that never reads the list now costs what no holder costs: the agent's list is no read on the server (its
+1,000 keyed lookups and rows are gone; the 2,000 other statements are the writes), nothing crosses its link, and the
+process grows by Ann's share alone. Watched, it costs what it did (0.2 MiB less heap: the test harness's own watches
+now take their frames).
+
+**An object without followed members pays nothing (D134)** (`test/bench/hot-paths.ts`, 170 admitted objects over an
+in-memory link, 60 rounds; three runs per side, A B A B A B):
+
+| case | A | B |
+| --- | --- | --- |
+| hold and release, time | 37.6, 47.9, 44.3 µs | 38.1, 45.5, 37.2 µs |
+| hold and release, allocated per object | 50.0, 49.5, 49.7 KiB | 50.0, 50.0, 49.9 KiB |
+| re-read, the same decision | 0.6, 0.9, 0.7 µs; 0.7 KiB | 0.7, 0.8, 0.6 µs; 0.7 KiB |
+| rebuild, another grant | 20.1, 26.7, 22.3 µs; 33.1-33.4 KiB | 23.0, 27.7, 22.8 µs; 32.6-32.9 KiB |
+
+B's hold and release lies inside A's spread in time and in allocation. Round 2's first run (on `0c089ad50`) had
+allocated +0.8 KiB per hold and release (50.6-50.7 against 49.8-49.9); a sampling attribution named the sites, all
+gone: a derive's start allocating a start object (its computed state is now the start), readers' state objects (a tag
+and a field now), the reader step's race closure (only versions with followed members take it), a `sameIndexes`
+closure, iterators over empty follow lists, and per-hold and per-remote-object fields (one `HoldFollows` and one
+`ConsumerFollows` field each, shared or made by the first follow; fresh members in a per-hold map, not a field per
+subscribed member).
+
+**Review rounds 3 and 4** (Fable's attribution copy of hot-paths' case 1, 200 sampled rounds). Round 3's review
+measured +0.22 KiB per hold and release. The proven part was `#ownSteps`' larger suspended frame: 48 registers against
+main's 34 (frame 384 B against 272 B, +112 B). It went: the steps only versions with followed members take moved to
+`#followedSteps` and the derive check to `#computeDerives` (`#ownSteps` has 32 registers). The other part, about +95 B
+at the admission line of the bench, was not the decision's follow: it is still there in round 4, offset by as much less
+in the admission's `declare`, which calls that admit callback; an inlining boundary moves the allocation from one side
+to the other, and the totals are equal. (Round 4 also has an admission follow its decision only when it got a
+reference to a contract with followed members, which a decision without one never needed.) Round 4's run (A =
+origin/main `741ea775c`, B = rw-1242 `1fc0e13d2`, ABBA twice in one `heavy.sh bench` run, peak 1-minute load 3.47; log
+`/tmp/rework/1242/bench-r4.log`):
+
+| | A | B |
+| --- | --- | --- |
+| hold and release, allocated per object | 43.4, 43.4, 43.5, 43.4 KiB (mean 43.43) | 43.5, 43.4, 43.3, 43.4 KiB (mean 43.40) |
+| hold and release, time | 37.6, 42.5, 42.1, 38.6 µs (mean 40.2) | 37.3, 40.1, 41.0, 36.9 µs (mean 38.8) |
+
+The measured remainder is none: B's allocation is A's within 0.1 KiB in every pair, and its time within A's spread.
+The per-function attribution shows no allocation of this item on the path, only inlining shifts (`message` against
+`#hold`, a derive's `start` against its `get value`). Review round 5 adds no work on this path (a `try` around a
+source's `start`; the given-up flag sits on the wait a reader step of a version with followed members already made),
+so it has no run.
+
+**The heap per held object** (`test/bench/hold-heap.ts`, as in "Hold memory"): +0 to +0.05 KiB per object, the
+follower count of every source (8 B, D135's one field per source) and one field per hold, remote object and reference
+member source.
+
+| Case | A | B |
+| --- | --- | --- |
+| a local object with a constant member, with its reference | 2.53 KiB | 2.54 KiB |
+| the same with one derive | 3.15 KiB | 3.16 KiB |
+| the same with a reference to a store | 3.77 KiB | 3.77 KiB |
+| the same with one live query of that store | 7.00 KiB | 7.02 KiB |
+| a remote object held over a link, no admission | 2.33 KiB (client 2.57) | 2.34 KiB (client 2.58) |
+| the same, a constant admission granting two names | 3.16 KiB (client 2.98) | 3.18 KiB (client 3.00) |
+| the same, its admission a derive over one reference | 6.77 KiB (client 2.98) | 6.82 KiB (client 3.00) |
+| three state members derived from its document | 5.32 KiB (client 3.03) | 5.37 KiB (client 3.06) |
+| a local object with one live query every object shares | 4.73 KiB | 4.75 KiB |
+
+## What a worker runs decides a rollout (2026-11-29; ERNDL-1296, D110, D144, D150)
+
+**`test/bench/workers-rollout.ts`** (new), one `heavy.sh bench` run (CPUs 0-7, peak 1-minute load 17.0), three
+alternating rounds: A is origin/main `70cfa42bc`, B the branch (`2083ace05`, review round 2). 20 running fixture
+workers with 20 worker plugins each (the fixture's notes and 19 generated ones); 20 rollouts per case, the median
+(min-max) in ms to the microsecond; the heap after 80 rollouts and two GCs. Node 26.11.1. Values per round, A then B;
+log `/tmp/rework/1296/bench/ab-2083ace05.log`.
+
+| Measurement | A: main (`shipped` key) | B: what the worker runs |
+| --- | --- | --- |
+| rollout of an unchanged set | 0.039 / 0.071 / 0.034 ms (max 0.72-0.91) | 0.062 / 0.091 / 0.046 ms (max 0.84-1.03) |
+| rollout with one changed plugin | 5.81 / 7.48 / 5.40 ms (3.9-31.8) | 6.68 / 7.22 / 4.82 ms (3.8-16.9) |
+| server heap per idle worker | 83.3 / 83.4 / 83.2 KiB | 86.7 / 86.8 / 86.8 KiB |
+
+- **An unchanged set costs about 20 µs more per rollout across 20 workers, about 1 µs per worker:** each worker takes
+  a queued turn (a few promises) and a lookup per plugin (`runsAll`, field by field), where main compared one key
+  string. Once per worker per rollout, never per call.
+- **A changed plugin:** both sides within the rounds' spread (one reload per worker dominates).
+- **Heap: about +3.4 KiB per idle worker.** It is the worker's `runs` map, 20 plugin names and 64-character digests as
+  the IPC channel delivered them. It does not grow with rollouts, by construction: each `ready`, `reloaded` and
+  `reload_failed` replaces it. The comparison above is after rollouts, where main kept one key string shared by every
+  worker (that rollout's); a worker started after the last rollout kept its own key on main (about 1.5 KB at 20
+  plugins), so such a worker costs about +1.5 KiB over main. Before its `ready` a starting worker holds what a decision
+  reads of its start message's set (D144): its scripts' digests (the server's own strings) and its failed builds by
+  identity, never the builds' sources (review round 3).
+
+**Message sizes**, V8-serialized as the IPC channel sends them, computed by the bench from its own shipped scripts
+(their real names and digests: `ready` lists every plugin added, `reloaded` one changed). Both sides compute the same
+shapes (the bench builds main's message without `runs`), so this is a size, not a measured A/B:
+
+| Message | 1 plugin | 20 plugins |
+| --- | --- | --- |
+| `ready`: main / with `runs` | 144 / 230 B | 365 / 1,926 B |
+| `reloaded`: main / with `runs` | 140 / 226 B | 140 / 1,701 B |
+| the `reload` request it answers | 1,925 B | 38,125 B |
+
+About 78 bytes per plugin on `ready` and `reloaded` (5.3x at 20 plugins), once per worker per start and reload, on the
+IPC channel only; a reply stays about 4 % of the request it answers. Nothing on the client links changes.
+
+## Ticks in remote contracts (2026-11-29; ERNDL-1304, D149, D153)
+
+What admission, binding and declaration cost with ticks (a decision's names read as closures of ticks, the granted set
+holding the ticks and the members they give, `bound` indexing ticks and given members) against main's grantable
+members and flags. Review round 4, one `heavy.sh bench` run (D84): main `ec4f8c0e3` (its `test/bench/*.ts` as they are
+there, granting member names and flags, plus main-API copies of the two benches this range adds and of `hot-paths.ts`'
+rebuild wait: flags where the branch has ticks of their own, grantable methods where it has ticks giving them, and
+where the branch lists `admin` main lists the 100 flags it stands for), branch `5b8a4fa1a` (`hot-paths.ts`' and
+`hold-heap.ts`' thing gives `add` through the tick `adder`, `history` through `historian`, `export` a tick of its own).
+Bench CPUs 0-7, Node 26.11.1, peak 1-minute load 5.5; `hot-paths.ts` and `admission-names.ts` three runs per tree, the
+trees alternating, the medians (each run's figures in `/tmp/rework/1304/r4/bench/ab.log`); the rest one run per tree.
+
+| Bench | Case | main | branch |
+| --- | --- | --- | --- |
+| hot-paths (170 objects over a link) | hold and release | 40.4 µs (40.1-41.6), 49.6-49.9 KiB | 36.3 µs (36.2-39.7), 49.6-50.1 KiB |
+| hot-paths | re-read, the same decision | 0.7 µs (0.7-0.9), 0.6-0.7 KiB | 0.7 µs (0.6-1.1), 0.7 KiB |
+| hot-paths | rebuild, another grant | 21.4 µs (19.3-21.7), 32.3-32.4 KiB | 22.1 µs (18.2-22.7), 32.7-32.8 KiB |
+| admission-names (100 objects, one host) | 43 ticks (main: flags), re-read of the same 31 names | 0.73 µs (0.72-1.05) | 0.91 µs (0.76-0.98) |
+| admission-names | 43 ticks, 31 names, one changed (all rebuilt) | 19.74 µs (18.64-20.25) | 18.37 µs (17.14-19.24) |
+| admission-names | 4,096 ticks, a name never granted before (all rebuilt) | 16.46 µs (15.43-16.54) | 15.54 µs (15.19-15.60) |
+| admission-names | 100 ticks, everything re-read (branch: `admin` giving the other 99; main: the 100 flags) | 4.01 µs (3.99-5.23) | 0.41 µs (0.40-0.50) |
+| admission-names | 100 ticks, everything and one alternating (all rebuilt) | 28.24 µs (27.90-36.15) | 21.11 µs (19.63-22.09) |
+| hold-heap | a remote object held over a link, no admission: server, client | 2.34, 2.58 KiB | 2.35, 2.58 KiB |
+| hold-heap | the same, a constant admission granting two names (branch: a tick and a tick of its own) | 3.18, 3.00 KiB | 3.20, 3.00 KiB |
+| hold-heap | the same, its admission a derive over one reference | 6.81, 3.00 KiB | 6.83, 3.00 KiB |
+| state-binding | same host / over a link: get and release | 5.05 / 5.66 µs, 2,624 / 3,583 B | 5.15 / 5.82 µs, 2,602 / 3,649 B |
+| state-binding | over a link: rebound (loading, bound) | 4.14 µs, 6,901 B | 4.24 µs, 6,903 B |
+| contract-declare (cold) | declare: 40 methods, 20 ticks (main: 40 grantable methods, 20 flags) | 89.9 µs, 22.7 KiB kept | 107.9 µs, 29.1 KiB kept |
+| contract-declare (cold) | ten versions on it (branch: a rename, a moved method and a new tick each; main: a changed result and a new method each) | 404 µs, 66.6 KiB kept | 533 µs, 130.6 KiB kept |
+
+- **Admission is unchanged in time** where the branch lists what main listed (43 and 4,096 ticks of their own): a
+  decision reads its listed ticks as an OR of precomputed closure masks up to 60 ticks (an equal re-read compares two
+  numbers), and above 60 compares the listed names, sorted and once each, as main compared them. The 43-tick re-read
+  differs by noise across runs: the branch's median is above main's here (0.91 vs 0.73 µs) and was below it in round 2
+  (0.99 vs 1.06), on the same bit path. Where a tick gives many (`admin` giving 99), the branch lists one name where
+  main listed 100: an equal re-read sorts one name (0.41 vs 4.01 µs); only another listing expands closures, and the
+  same names with other admission data keep the last granted set (rounds 3 and 4).
+- **Held memory is equal** (hold-heap within 0.02 KiB). The rebuild allocates 32.7-32.8 against 32.3-32.4 KiB per
+  object (+0.3-0.4 KiB) in the valid timed runs (peak 1-minute load 5.5), both trees now waiting alike (the server's
+  rebuild count, then one shared predicate: round 4, as the polling had waited on different set sizes); the time is
+  equal and nothing of it is held (accepted, D204). By the code, a rebuild over the link allocates more where the
+  granted set holds the tick besides its members: one more index in the `bound` the provider writes, in the list the
+  consumer decodes and in the names it maps them to, and one more field in a decision (`listed`), some 50-100 B per
+  object; the rest is not attributed (no valid listing of the allocations was taken: an attribution run after this
+  bench exceeded heavy.sh's load limit and is not evidence).
+- **The wire:** a `bound` of that grant carries three indexes instead of two (`add`, `adder`, `export` in the version's
+  sorted grants): one more byte in the binary codec. An older consumer's names (`grantedAt`) are read once per version
+  and grant and kept weakly by the history's images; a binding of the current version takes the granted set as it is.
+- `state-binding` has no admission; single runs.
+- **Declaration is cold, once per load** (`contract-declare.ts`): 18 µs and 6.4 KiB more per contract of 20 ticks than
+  main's flags (each tick's closure and the members it gives, the version's tick names and grants, the history's record
+  of which members ticks give). Ten versions of tick edits take 533 µs and keep 10.2 KiB per added version (main's
+  column does other work, a member edit per version, 4.4 KiB, and is there for scale): each version keeps its ticks
+  with their closures and its step (the previous version's ticks mapped to its own); an older version's images are
+  composed only when a stored row or an older consumer asks for it (round 3: round 2 composed every older version's
+  images at every `evolve`, quadratic in the history's length, 762 µs and 13.2 KiB per added version).

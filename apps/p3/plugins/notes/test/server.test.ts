@@ -99,7 +99,7 @@ describe("who may do what in a notebook", () => {
 		const s1 = await n.workspace("s1");
 		const ann = await n.person("Ann", s1);
 		const notebook = await n.thingIn(s1);
-		const writes = [...NOTES_WRITES].sort();
+		const writes = [...NOTES_WRITES, "write"].sort();
 		assert.deepEqual(await n.granted(ann, s1, notebook), writes);
 		assert.deepEqual(await n.granted(AGENT, s1, notebook), writes);
 		await refused(n.granted({ kind: "worker", session: "s2" }, s1, notebook));
@@ -137,7 +137,10 @@ describe("who may do what in a notebook", () => {
 		await n.things.setOwner({ person: id, owner: true }, context);
 		const notebook = await n.thingIn(n.pi);
 		await n.tick(n.pi, notebook, { kind: "everyone" }, "write", false);
-		assert.deepEqual(await n.granted({ kind: "person", id, name: "Olga" }, n.pi, notebook), [...NOTES_WRITES].sort());
+		assert.deepEqual(
+			await n.granted({ kind: "person", id, name: "Olga" }, n.pi, notebook),
+			[...NOTES_WRITES, "write"].sort(),
+		);
 	});
 
 	it("follows the grants live, on the same hold: Write withheld leaves a reader, removed from Pi denied", async () => {
@@ -404,24 +407,17 @@ describe("a notebook's order", () => {
 		}
 	});
 
-	it("shows the order its rows are in, never a new order over rows in the old one (Astra, round 5)", async () => {
+	it("shows the stored order at once, an ordinary live member beside the list; the list follows with its rows (D60)", async () => {
 		const ann = await n.person("Ann");
 		const notebook = await n.thingIn(n.pi);
 		await fill(ann, notebook, 120);
 		await n.holding(ann, n.pi, notebook, async (notes, ctx) => {
 			await notes.more(ctx);
-			const seen: [string, string | undefined][] = [];
-			const watch = await notes.order.watch(ctx);
-			watch.start(async (call) => {
-				if (call.kind === "value") seen.push([call.value, notes.list.value.rows[0]?.text]);
-			});
 			await configure(notebook, { order: "oldest" });
-			await until(notes.list, (list) => list.rows[0]?.text === "n0", within("flipped", ctx));
-			await until(notes.order, (order) => order === "oldest", within("the shown order", ctx));
-			assert.ok(
-				seen.every(([order, first]) => (order === "oldest" ? first === "n0" : first === "n119")),
-				JSON.stringify(seen),
-			);
+			// The order is the stored row (target §24): it reads its own source, the list's rows play no part in it.
+			await until(notes.order, (order) => order === "oldest", within("the stored order", ctx));
+			await until(notes.list, (list) => list.rows[0]?.text === "n0", within("the list in the new order", ctx));
+			assert.equal(notes.order.value, "oldest");
 		});
 	});
 
