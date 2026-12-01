@@ -197,6 +197,14 @@ slice spec's section citations are for orientation, not a reading limit (owner, 
   (`host/sorted-splices.ts`), the splice ops shared with the SQL list (`host/list-ops.ts`), the reader generalized
   (`host/query-reader.ts`), `bool` index columns (`store/table.ts`, `columns.ts`); example 87;
   `test/bench/ordered-list.ts`.
+- **A message of any namespace, formatters per options, preferences by the host's key** (built 2026-11-30, no slice of
+  its own; ERNDL-1320, D280, D281, D282, D286): `renderMessage` over the bound `t.render` and the declaration
+  `defineMessages` puts on its first entry (`MessagesSource`, `surfaces/messages.ts`), kept per namespace in the index
+  (`TranslationIndex.own`, `surfaces/translations.ts`), formatters kept per language and options object
+  (`surfaces/format.ts`), `FacetHost.principalKey` (`host/facet.ts`, `staging.ts`) and picks keyed by it, stored
+  under a key that is never an array index (`surfaces/preference.ts`); tests in `test/surfaces/messages.test.ts`,
+  `translations.test.ts`, `format.test.ts`, `preference.test.ts`, `test/host/facet.test.ts`; example 88;
+  `test/bench/messages.ts`.
 
 ## The slices
 

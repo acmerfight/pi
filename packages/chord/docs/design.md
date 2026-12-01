@@ -629,8 +629,9 @@ drops, folds or resets.
   and links": no guest kind; what a person may reach is data, read by admissions).
 - **Links stamp principals.** A caller's own data never sets its principal.
 - **The principal key** maps a principal to its object identity (`principalKey`, default canonical JSON; cached per
-  principal object; the same function on every host). It should include connection provenance and grant revision, so
-  a revoked grant's objects are distinct from a new grant's **(carried over)**.
+  principal object; the same function on every host; a facet reads it as `host.principalKey`, §16). It should include
+  connection provenance and grant revision, so a revoked grant's objects are distinct from a new grant's **(carried
+  over)**.
 - **Principals on holds** (slice 4a; owner, 2026-10-23): a `hold` carries `principal?` and `incarnation?`. The receiver
   uses them **only on its parent link**; everywhere else they are ignored and the link's principal and peer
   incarnation apply (a tab cannot claim to be the owner; a relay overwrites what a client sent). Calls carry neither: a
@@ -720,34 +721,35 @@ host.serve(Notes, ({ session }, principal, admitted, self) => ({
 }), { admit: (params, principal) => constant(principal.kind === "owner" ? allow({ granted: ["manage"] }) : allow({})) });
 ```
 
-- **Ticks** (D149, superseding slice 15's `grantable(...)` and `flags`; decisions "Ticks replace grantable members and
-  flags", "Ticks across versions"): a remote contract declares one shape for every caller and `ticks: { name: { label?,
-  gives? } }`, what an admission may grant. `gives` names members (state, event or method) and other ticks of the same
-  contract; a member some tick gives (a **given**, or grantable, member) exists for a caller only if a granted tick
-  gives it, directly or through the ticks it gives; a member no tick gives is plain, there for everyone admitted; a
-  tick that gives nothing is a right of its own (a permission or contribution that is no member, as notes' Export).
-  Chord takes the closure: granting `manage` above grants `write` and `export` and the members they give; a tick that
-  reaches itself is refused (`notes.ticks.b.gives: a cycle of ticks (a → b → a)`, named at the tick that closes it), as
-  an unknown name or a name given twice. The label is a message as data (`MessageData`, §23: `messages.message("tickWrite")` of the plugin's
-  `defineMessages`, typed by its catalog), optional in Chord, which the access UI renders in the viewer's language
-  (decision "Flag labels are messages", 2026-11-26); declaration refuses a label that is no message (`MessageSchema`,
-  the shape only). A contract file may import its plugin's `messages.ts` (`plugin-authoring.md`, "What a plugin may
-  import"). A name is one member or one tick, never both, across the whole history (types and declaration; D153 Q5): an
-  older version's names are read by name. `TickName<C>` is the union of a contract's ticks, `GrantedName<C>` of its
-  ticks and the members they give. `ticksOf(contract)` lists the current version's ticks with their labels and what
-  they give (the things layer's Who may table reads them). A contract with ticks takes an admission (`admit` required,
-  §6). `local` contracts have none. **The types read `gives` exactly** (D183): it is absent, `undefined` or a literal
-  tuple (inline, `as const`, or `as const satisfies TickDeclaration<...>`); an optional or widened one (a
-  `TickDeclaration<"photo">` variable, a `"photo"[]`) could hold any of its names at runtime, while a provider returns
-  a builder for exactly the members a tick gives, so it is refused, its `gives` typed as the message `"declare gives as
-  a literal tuple: inline, as const, or as const satisfies TickDeclaration<...>"`; `evolve`'s `addTick`, `changeTick`
-  and `splitTick` take the same, and a union refuses (a slot that may be either name, `[choose(flag)] as const`, a
-  union of tuples, of declarations, also where one alternative is assignable to another, or of whole tick tables:
-  each alternative may give other members). A generic wrapper that declares
-  contracts for its callers (p4's `defineThing`) passes their ticks through a `const` type parameter, so the literals
-  reach `remote()`, and types that parameter as `remote`'s checked input (`Parameters<typeof remote<…, { show: D
-  }>>[1]["ticks"]`, example in `test/contracts/declare.test.ts` "let a generic wrapper ..."), so the check reaches its
-  callers.
+- **Ticks** (superseding slice 15's `grantable(...)` and `flags`; decisions "Ticks replace grantable members and
+  flags", "Ticks across versions"): a remote contract declares one shape for every caller and `ticks: { name: {
+  label?, gives? } }`, what an admission may grant. `gives` names members (state, event or method) and other ticks of
+  the same contract; a member some tick gives (a **given**, or grantable, member) exists for a caller only if a
+  granted tick gives it, directly or through the ticks it gives; a member no tick gives is plain, there for everyone
+  admitted; a tick that gives nothing is a right of its own (a permission or contribution that is no member, as notes'
+  Export). Chord takes the closure: granting `manage` above grants `write` and `export` and the members they give; a
+  tick that reaches itself is refused (`notes.ticks.b.gives: a cycle of ticks (a → b → a)`, named at the tick that
+  closes it), as an unknown name or a name given twice. The label is a message as data (`MessageData`, §23:
+  `messages.message("tickWrite")` of the plugin's `defineMessages`, typed by its catalog), optional in Chord, which
+  the access UI renders in the viewer's language (decision "Flag labels are messages", 2026-11-26); declaration
+  refuses a label that is no message (`MessageSchema`, the shape only). A contract file may import its plugin's
+  `messages.ts` (`plugin-authoring.md`, "What a plugin may import"). A name is one member or one tick, never both,
+  across the whole history (types and declaration): an older version's names are read by name. `TickName<C>` is the
+  union of a contract's ticks, `GrantedName<C>` of its ticks and the members they give, and `CurrentTicks<C>` (type
+  only) the current version's ticks with what each gives, for a helper that narrows a reference by ticks (p4's
+  `withTicks`). `ticksOf(contract)` lists the current version's ticks with their labels and what they give (the things
+  layer's Who may table reads them). A contract with ticks takes an admission (`admit` required, §6). `local`
+  contracts have none. **The types read `gives` exactly**: it is absent, `undefined` or a literal tuple (inline, `as
+  const`, or `as const satisfies TickDeclaration<...>`); an optional or widened one (a `TickDeclaration<"photo">`
+  variable, a `"photo"[]`) could hold any of its names at runtime, while a provider returns a builder for exactly the
+  members a tick gives, so it is refused, its `gives` typed as the message `"declare gives as a literal tuple: inline,
+  as const, or as const satisfies TickDeclaration<...>"`; `evolve`'s `addTick`, `changeTick` and `splitTick` take the
+  same, and a union refuses (a slot that may be either name, `[choose(flag)] as const`, a union of tuples, of
+  declarations, also where one alternative is assignable to another, or of whole tick tables: each alternative may
+  give other members). A generic wrapper that declares contracts for its callers (p4's `defineThing`) passes their
+  ticks through a `const` type parameter, so the literals reach `remote()`, and types that parameter as `remote`'s
+  checked input (`Parameters<typeof remote<…, { show: D }>>[1]["ticks"]`, example in `test/contracts/declare.test.ts`
+  "let a generic wrapper ..."), so the check reaches its callers.
 - **Followed state members** (ERNDL-1242; decisions 138, 141): `listOf(Row)` declares a list member (its value
   `{ rows: Row[], moreAfter: boolean }`) and `whileFollowed(schema)` any other state member that is costly to keep
   live; both mark the member *followed*: a holder has its value, and the provider runs the reads behind it, only while
@@ -2644,10 +2646,12 @@ export default defineFacet((host, self) => {         // `self` (contributions) a
   web, TUI) imports it from there; `host.load` accepts only facets typed for the host's `P`, so a factory's `principal`
   reads what it was granted. Nothing is checked at runtime: the principal a factory receives is the one the link stamped.
 - A plugin's per-host setup, **declarations only** (owner, 2026-10-26): `host.serve`, `self.contribute` (slice 8),
-  `host.references`; no natives, no documents (C16 accepted), no routines, no jobs. Everything a plugin does at runtime
-  is done through objects: shared or persisted state and standing behaviour live in a `local` store object with empty
-  params (host lifetime, its own failure domain; its dependents park while it is failed and go on when it recovers), as p2 does (its 63 facets take only
-  `host`). A facet cannot fail after `load`.
+  `host.references`, `host.principalKey(principal, context)` (the host's key function, §4, for data kept per principal
+  as remote objects are: valid for the host's life, in factories too; ERNDL-1320); no natives, no documents (C16
+  accepted), no routines, no jobs. Everything a plugin does at runtime is done through objects: shared or persisted
+  state and standing behaviour live in a `local` store object with empty params (host lifetime, its own failure domain;
+  its dependents park while it is failed and go on when it recovers), as p2 does (its 63 facets take only `host`). A
+  facet cannot fail after `load`.
 - `host.serve(Type, factory, { linger?, accepts?, admit? })` (`admit`: §6, "Admission"): `linger` (milliseconds, 0
   by default; slice 3b) keeps a live object with
   params alive that long after its last reference, so a new reference within that time reuses it with its documents
@@ -3839,9 +3843,9 @@ Decision "Slice 11's points", "Slice 11, P3" to "P9", and "Tutorial gaps" (1) (p
 - **Looks and themes** (decision "Looks and themes", 2026-11-02; `src/surfaces/`): a theme is data in one registry,
   `Themes` (version 1; `Theme`: `{ id, name, mode, colors, web?, tui? }`), with the base roles `accent`, `bg`, `fg`,
   `muted`, `error`, `warning`, `success` (apps add roles; a later role is a version bump mapping old entries from the
-  fallback theme); plugins contribute themes, never the app's base CSS or components. A principal picks one dark and
-  one light theme (`ThemeChoice`, remote on the server, a preference kept per principal key like the locale choice),
-  the system preference chooses between them; a page writes the active theme as CSS variables on `:root`
+  fallback theme); plugins contribute themes, never the app's base CSS or components. A principal picks one dark and one
+  light theme (`ThemeChoice`, remote on the server, a preference kept per the host's principal key like the locale
+  choice), the system preference chooses between them; a page writes the active theme as CSS variables on `:root`
   (`--<role>`, its `web` extras), a terminal looks a role up (`terminalColor`: true colour or the nearest of 256).
   Plugins scope their CSS with CSS modules.
 - `chord/react`: `HostProvider`, `useHold`, `useWatch`, `useRegistry`, `useRefState`, `useEvents(member, listener)`
@@ -3890,8 +3894,13 @@ draft.notice = messages.message("saved", note.title, note.at);   // { namespace:
   types from it, and a missing key, an unknown one or a wrong argument is a type error (when only strings differ,
   TypeScript may report a missing key at the first catalog's line). Values are strings or functions; `formatTime(at,
   options?)` (a `Date`, milliseconds or an ISO string; `timeStyle: "short"` by default) and `formatNumber(value,
-  options?)` use `Intl` with the locale being rendered, the platform's outside a render (a language's default
-  formatters are made once, kept in a `WeakMap` by the language).
+  options?)` use `Intl` with the locale being rendered, the platform's outside a render. A language keeps one formatter
+  per options object (ERNDL-1320; a `WeakMap` by the options object inside the `WeakMap` by the language, the defaults
+  constants kept the same way): a formatter costs about 34 µs, a format about 1 µs, so callers declare their options
+  once as a constant (`const WRITTEN = { dateStyle: "medium", timeStyle: "short" }`), and options that vary with a
+  message's params (a currency) as one constant per variant; an inline literal is a new formatter per call, collected
+  with the literal (about 7 µs more than before the cache: its `WeakMap` entry, accepted). Outside a render nothing is
+  kept (no hot path, and the platform's default locale can change, a browser's).
 - **`t` is per host** (refinement (3)): `useMessages(t)` returns `{ t, locale }` bound to the `HostProvider`'s host and
   its language; `scope.messages(t)` returns a `t` reading the host's language at each call, its change calling
   `changed`; `t.in(language)` binds to any `Language`. The plain `t(key, ...args)` renders in the language of the
@@ -3902,27 +3911,44 @@ draft.notice = messages.message("saved", note.title, note.at);   // { namespace:
   and locale, else the plugin's own; else the first catalog. Each key found further down is reported (`fallback`), a
   contributed message that throws is reported (`failed`, naming its plugin) and the chain goes on (use sites guard
   contributions, §17).
+- **A message of any namespace** (ERNDL-1320): a page renders other plugins' messages (a denial's, a tick's label, an
+  author line) with `renderMessage(message, language)`: the bound `t.render` over the declaration the namespace's
+  `defineMessages` made (its own catalogs and its first, `MessagesSource`), which its first entry in `t.translations`
+  carries (`declaration`) and the host's index keeps (`TranslationIndex.own`). The same function with the same object,
+  so it renders exactly as the plugin's `t.in(language).render` does (the chain, the fallbacks, own keys only, every
+  function inside the language's render scope, the reports). A namespace the host has no declaration of shows the key,
+  reported `unknown`: a plugin whose messages others show (a denial, a tick's label, data in state) contributes
+  `t.translations` from a facet on every client kind that shows them, even one that renders nothing else there.
+  `renderMessage` takes a `Language`: before its host follows one (`hostLanguage` is `undefined` until the follower
+  starts) the caller shows the key.
 - **Translations** (refinements (1), (2)): a registry (`chord.translations`, version 1) whose contribution is a list of
-  `{ namespace, locale, messages, override? }` (a contributor contributes once per registry, and one translation
-  plugin translates several namespaces). A plugin's own catalogs are its built-in contributions literally: each
-  rendering facet contributes `t.translations`, so the registry knows every locale offered (for the device default and
-  a settings list); `t` still renders its own catalogs if a facet forgot. The composed `TranslationIndex` keeps one
-  catalog per namespace and canonical locale: the first by plugin name wins and the other is reported
-  (`registry_conflict`), `override: true` wins over a catalog without it; an invalid locale is left out, reported;
-  `locales` lists every locale offered. Catalogs may be partial (`MessagesOf<typeof t>` is the full shape a translation
-  fills); contributions are per host, so a translation plugin keeps them in a shared file and contributes them from
-  each facet that renders. Catalogs never cross links.
+  `{ namespace, locale, messages, override?, declaration? }` (a contributor contributes once per registry, and one
+  translation plugin translates several namespaces). A plugin's own catalogs are its built-in contributions literally:
+  each rendering facet contributes `t.translations`, so the registry knows every locale offered (for the device default
+  and a settings list), and the first entry carries the namespace's declaration (`declaration`, set by `defineMessages`
+  on the first catalog's entry by position, never by a translation); `t` still renders its own catalogs if a facet
+  forgot. The composed `TranslationIndex` keeps one catalog per namespace and canonical locale: the first by plugin name
+  wins and the other is reported (`registry_conflict`), `override: true` wins over a catalog without it; an invalid
+  locale is left out, reported; `own` keeps each namespace's declaration with its plugin, as the entry carried it, in
+  the one pass over the table (the first by plugin name; a second is reported `registry_conflict`; an override, also one
+  in the plugin's own contribution, never touches it); `locales` lists every locale offered. Catalogs may be partial
+  (`MessagesOf<typeof t>` is the full shape a translation fills); contributions are per host, so a translation plugin
+  keeps them in a shared file and contributes them from each facet that renders. Catalogs never cross links.
 - **The locale:** `LocaleChoice` (remote on the server, params `{}`, per principal: `pick`, a language tag of at most 35
   characters or `null`, and `choose`), kept like the theme choice: both are a **preference** (`preferenceContract`,
-  `preferenceFacet`: one persisted document of picks by principal key, the last 10,000 choosers). A client's
+  `preferenceFacet`: one persisted document of picks by the serving host's principal key, `host.principalKey`, the last
+  10,000 choosers; ERNDL-1320: an app whose key leaves a principal's sign-in out keeps one pick per person on all their
+  devices, in one slot). A pick is stored under `~` and the key: no stored key is an array index, which an object would
+  list first and so evict first whatever its age (`"42"`). Picks stored before (under the bare canonical JSON) are never
+  read again, so every app's picks reset once with this change, and age out under the bound. A client's
   `followActiveLanguage(host, preferred, changed, report, ctx)` resolves the locale: the pick when a catalog offers it
   (or a base or another region of its language), else the first of the device's languages offered (`navigator.languages`
   on a page, followed on `languagechange`; the system locale in the terminal: the launcher's `locales`, by default
-  `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then `Intl`'s, passed in the bridge's start), else English (the source
-  of truth), else the first offered. The result, a `Language` (`{ locale, dir, chain, translations, report }`; `dir`
-  from the locale's likely script), is the host's page state under `chord.language`, which `useMessages` and
-  `scope.messages` follow; it changes only when the locale or the index does, nothing reloads. A page writes `lang`
-  and `dir` on its root element. Reports go to the client's `onError` once each (`{ kind: "messages", report }`).
+  `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then `Intl`'s, passed in the bridge's start), else English (the source of
+  truth), else the first offered. The result, a `Language` (`{ locale, dir, chain, translations, report }`; `dir` from
+  the locale's likely script), is the host's page state under `chord.language`, which `useMessages` and `scope.messages`
+  follow; it changes only when the locale or the index does, nothing reloads. A page writes `lang` and `dir` on its root
+  element. Reports go to the client's `onError` once each (`{ kind: "messages", report }`).
 - **Messages as data:** `t.message(key, ...args)` returns `MessageData<"notes", "saved">` (`{ namespace, key, params }`;
   `Message` is the link protocol's), only for keys whose arguments are JSON scalars (`MessageParam`), so a `Date`
   argument does not compile. A contract member uses `MessageSchema` (any namespace and key). Both live in the kernel's

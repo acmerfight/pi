@@ -4,7 +4,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BACKGROUND_CONTEXT, type Context } from "../../src/context/index.ts";
 import { int, opt, str } from "../../src/contracts/index.ts";
 import { openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
@@ -19,12 +19,14 @@ import {
 	type BatchInfo,
 	decodeBatch,
 	encodeBatch,
+	encodeSnapshot,
 	FileSyncStateStore,
 	FileSystemSyncRemote,
 	FlushScheduler,
 	foldSession,
 	HistoryUnavailableError,
 	LOG_START,
+	LogFormatError,
 	OutboxUnavailableError,
 	pullSession,
 	readOutbox,
@@ -398,6 +400,8 @@ describe("syncing a session between devices", () => {
 		await laptop.commit(batches.slice(0, 5));
 		await laptop.upload();
 		const five = (await laptop.store()).lastSeq;
+		const bookmark = await laptop.state.get(SESSION, context);
+		expect(bookmark?.syncedHead).toBe(five);
 		await laptop.commit(batches.slice(5, 7));
 		const seven = (await laptop.store()).lastSeq;
 		// The remote creates the slot, but its response is lost: no sync state is written, nothing is trimmed.
@@ -417,7 +421,7 @@ describe("syncing a session between devices", () => {
 				context,
 			}),
 		).rejects.toThrow("response lost");
-		expect(await laptop.state.get(SESSION, context)).toEqual({ syncedHead: five });
+		expect(await laptop.state.get(SESSION, context)).toEqual(bookmark);
 		await laptop.commit(batches.slice(7));
 		const ten = (await laptop.store()).lastSeq;
 		expect(await laptop.upload()).toEqual({ type: "uploaded", head: ten });
@@ -624,6 +628,79 @@ describe("syncing a session between devices", () => {
 				context,
 			}),
 		).toEqual({ type: "diverged", at: pulled });
+	});
+
+	it("answers behind when the store lost uploaded commits and committed again past the bookmark", async () => {
+		const store = await remote();
+		const laptop = device("laptop", store);
+		const batches = seedBatches();
+		await laptop.commit(batches.slice(0, 6));
+		await laptop.upload();
+		const six = (await laptop.store()).lastSeq;
+		// Reviewer's reproduction (Fable, 2026-11-27): a power loss under synchronous = NORMAL brought the store back
+		// with its first four commits and the outbox untrimmed; the copy then committed three others, past the
+		// bookmark, and the upload sent the last of them on top of the remote's sixth, which the copy no longer had.
+		const lost = tracked(await openStore(await backend(), context, { outbox: true }));
+		await commitAll(lost, batches.slice(0, 4));
+		await commitAll(lost, [[{ id: "y", n: 9 }], [{ id: "z", n: 9 }], [{ id: "w", n: 9 }]]);
+		expect(lost.lastSeq).toBeGreaterThan(six);
+		expect(
+			await uploadSession({
+				sessionId: SESSION,
+				device: "laptop",
+				source: lost,
+				store,
+				state: laptop.state,
+				context,
+			}),
+		).toEqual({ type: "behind", head: lost.lastSeq, syncedHead: six });
+	});
+
+	it("refuses a batch body that does not end at its slot's end, applying nothing past it", async () => {
+		const laptop = device("laptop", await remote());
+		await laptop.commit(seedBatches().slice(0, 3));
+		const commits = await readOutbox(await laptop.store(), 0, 100, context);
+		for (const [to, body] of [
+			// Reviewer's reproduction (Astra, 2026-11-27): a slot advertised as ending at the first commit held two, and
+			// the restore ended at the second, history the remote's slots do not have.
+			[commits[0]!.seq, commits.slice(0, 2)],
+			// A body that stops before its slot's end.
+			[commits[2]!.seq, commits.slice(0, 2)],
+		] as const) {
+			const store = await remote();
+			await store.putBatch(SESSION, 0, to, "laptop", encodeBatch(body), context);
+			const local = tracked(await openStore(await backend(), context, { outbox: true }));
+			await expect(
+				pullSession({
+					sessionId: SESSION,
+					store,
+					local: { kind: "store", store: local },
+					state: new MemoryState(),
+					context,
+				}),
+			).rejects.toThrow(LogFormatError);
+			// No commit past the slot's end reached the copy.
+			expect(local.lastSeq).toBeLessThanOrEqual(to);
+		}
+	});
+
+	it("refuses a store archive that does not end at its slot's end", async () => {
+		const laptop = device("laptop", await remote());
+		await laptop.commit(seedBatches().slice(0, 3));
+		const source = await laptop.store();
+		const store = await remote();
+		await store.putBatch(SESSION, 0, source.lastSeq - 1, "laptop", encodeSnapshot(source.export(context)), context, {
+			archive: true,
+		});
+		await expect(
+			pullSession({
+				sessionId: SESSION,
+				store,
+				local: { kind: "empty", backend: await backend() },
+				state: new MemoryState(),
+				context,
+			}),
+		).rejects.toThrow(LogFormatError);
 	});
 
 	it("folds the history into a snapshot that restores the session, and keeps its slots taken", async () => {
@@ -836,6 +913,43 @@ describe("remote bodies", () => {
 });
 
 // Each test moves megabytes through gzip and SQLite: about 2 s on a CI runner, over 5 s when the suite loads it.
+describe("upload cost", () => {
+	/** Counts the reads of `store`'s outbox from now on. */
+	function countReads(store: Store): { count: number } {
+		const reads = { count: 0 };
+		const outbox = store.outbox!;
+		const read = outbox.read.bind(outbox);
+		outbox.read = (after, limit, ctx) => {
+			reads.count++;
+			return read(after, limit, ctx);
+		};
+		return reads;
+	}
+
+	it("reads a small batch once and encodes each commit at most twice, also over several pages", async () => {
+		// Reviewers (Opus, Fable, 2026-11-27): each commit was stringified up to five times and the outbox read twice.
+		const small = device("laptop", await remote());
+		await small.commit(seedBatches().slice(0, 5));
+		const reads = countReads(await small.store());
+		await small.upload();
+		// The batch's read (its lines in hand, no second read for the body), the fingerprint's, the one finding nothing left.
+		expect(reads.count).toBe(3);
+
+		const many = device("laptop", await remote());
+		const commits = 250;
+		await many.commit(Array.from({ length: commits }, (_, i) => entry(i)));
+		const stringify = vi.spyOn(JSON, "stringify");
+		try {
+			await many.upload();
+			// Each commit encoded once per read of its page (twice: the range, then the body), plus the slot and head
+			// files and the fingerprint's line.
+			expect(stringify.mock.calls.length).toBeLessThanOrEqual(2 * commits + 10);
+		} finally {
+			stringify.mockRestore();
+		}
+	});
+});
+
 describe("bounded memory", { timeout: 30_000 }, () => {
 	/** Rows of `size` characters each, one per commit: about `count * size` bytes of history. */
 	function bigBatches(count: number, size: number): Rows[] {
@@ -920,8 +1034,8 @@ describe("host pieces", () => {
 		directories.push(directory);
 		const state = new FileSyncStateStore(nodeFiles, join(directory, "sync"));
 		expect(await state.get(SESSION, context)).toBeUndefined();
-		await state.set(SESSION, { syncedHead: 3, pulling: 7 }, context);
-		expect(await state.get(SESSION, context)).toEqual({ syncedHead: 3, pulling: 7 });
+		await state.set(SESSION, { syncedHead: 3, syncedHash: "ab", pulling: 7 }, context);
+		expect(await state.get(SESSION, context)).toEqual({ syncedHead: 3, syncedHash: "ab", pulling: 7 });
 		await state.set(SESSION, {}, context);
 		expect(await state.get(SESSION, context)).toEqual({});
 		await state.delete(SESSION, context);
@@ -946,7 +1060,7 @@ describe("host pieces", () => {
 		const state = new FileSyncStateStore(files, directory);
 		// Reviewers' reproduction (Opus, 2026-11-27): an empty file, as a power loss after the rename leaves one, made
 		// every get throw, so every upload of the session failed for good.
-		for (const torn of ["", '{"syncedHead":', "[]", '{"syncedHead":"3"}', '{"pulling":-1}']) {
+		for (const torn of ["", '{"syncedHead":', "[]", '{"syncedHead":"3"}', '{"pulling":-1}', '{"syncedHash":3}']) {
 			await writeFile(join(directory, `${SESSION}.json`), torn);
 			expect(await state.get(SESSION, context)).toBeUndefined();
 		}
@@ -1126,5 +1240,33 @@ describe("FlushScheduler", () => {
 		expect(errors).toHaveLength(2);
 		await time.advance(60_000);
 		expect(attempts).toHaveLength(3);
+	});
+
+	it("keeps backing off while commits keep coming, until a flush succeeds", async () => {
+		const time = clock();
+		const attempts: number[] = [];
+		let online = false;
+		const scheduler = new FlushScheduler({
+			...time,
+			flush: async () => {
+				attempts.push(time.now());
+				if (!online) throw new Error("offline");
+			},
+			onError: () => {},
+		});
+		// Reviewer's reproduction (Fable, 2026-11-27): an urgent commit every 100 ms made 300 attempts in a minute.
+		for (let at = 0; at < 60_000; at += 100) {
+			scheduler.notify(true);
+			await time.advance(100);
+		}
+		// The first after 200 ms, then 1, 2, 4, 8 and 16 seconds after each failure (32 more would pass the minute).
+		expect(attempts).toEqual([200, 1200, 3200, 7200, 15_200, 31_200]);
+		online = true;
+		await time.advance(60_000);
+		// The retry succeeded; commits flush at their own delays again.
+		const flushed = attempts.length;
+		scheduler.notify(true);
+		await time.advance(200);
+		expect(attempts).toHaveLength(flushed + 1);
 	});
 });

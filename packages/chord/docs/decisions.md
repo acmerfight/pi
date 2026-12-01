@@ -4609,3 +4609,45 @@ Everything else from earlier lists is decided (see the entries above and `packag
   several ops brought are made once the whole change read as splices, so a change that falls back to whole rows copies
   none. Every change of the source's state goes through one setter, which cuts the token of an attachment the next
   state does not hold.
+
+## A message of any namespace, formatters per options, preferences by the host's key (ERNDL-1320, 2026-11-30; the main session's D280, D281, D282, D286 for the owner)
+
+- **The problem:** a page renders other plugins' messages (a denial, a tick's label, an author line), and Chord
+  rendered only through a plugin's own bound `t`. p4's hand-made renderer called catalog functions outside the
+  language (`formatTime` in the process locale: "Nov 3, 2026" for a German reader where `t` gives "03.11.2026"),
+  crashed on a contributed message that throws, read inherited keys (`constructor`) and fell back to the
+  first-inserted catalog (a pack sorting first by plugin name). Found in ERNDL-1244's round-2 review (Opus S1, Astra
+  must 3).
+- **The bound `t` over the declaration (D281 (b), D282 Q1 and its addendum, D286 must 1):** `renderMessage(message,
+  language)` calls the bound `t.render`'s own function (`renderData`) with the declaration `defineMessages` made
+  (`MessagesSource`: its own catalogs by canonical locale and its first). That object rides on the first entry of
+  `t.translations` (`Translation.declaration`, set by position, so one catalog object under two locales is marked once)
+  and the composed index keeps it per namespace (`TranslationIndex.own`, with its plugin; the first by plugin name, a
+  second reported `registry_conflict`), in the one pass over the table. Same function, same object: `renderMessage`
+  renders as `t` does by construction. Rejected: fixing p4's copy (a hand-made version of a Chord primitive); English
+  then the key; the first-inserted catalog; only the first catalog in the index (round 0: a partial override made
+  `renderMessage` fall to English where `t` takes its own catalog of the locale); rebuilding the own catalogs from a
+  contribution's rows (round 1: an override in the plugin's own contribution replaced its own catalog, and a bundle of N
+  namespaces was walked N times); positional parts for the lookup (round 1: a larger change of the shared code than
+  passing the declaration). `Translations` stays version 1: the field is optional in contributions and only Chord reads
+  `own`.
+- **A `Language` required (D282 Q2 (a)):** before a host follows a language the caller shows the key. A namespace the
+  host has no declaration of shows the key, reported `unknown`: a plugin whose messages others show contributes its
+  catalogs on every client kind that shows them (D286 should 5).
+- **Formatters per language and options object (D281, Opus S2):** a `WeakMap` by the options object inside the one by
+  the language; the defaults are constants in the same maps. A formatter costs about 34 µs, a format about 1 µs.
+  Outside a render nothing is kept (D282 Q4): no hot path, and the platform's default locale can change. **Accepted
+  cost (D286):** an options literal per call is about 7 µs slower than before (its formatter is made as before and
+  also filed under a key that dies at once); nothing tells a literal from a constant at the call, and a cache by the
+  options' content would compare them serialized (refused by the code rules). Docs point to constants, one per variant.
+- **Preferences by the host's key (D280 (a), D282 Q3 (a)):** `FacetHost.principalKey(principal, context)` exposes the
+  host's key function (valid for the host's life); `preferenceFacet` keys picks by it, so an app whose key leaves the
+  sign-in out keeps one pick per person. Rejected: per-device choices; giving remote factories the key. **Stored keys
+  (D286 must 2, D294 must 1):** every pick is stored under `~` and the host's key: an object lists array-index keys
+  (`"42"`) first, so such a chooser counted as the earliest and was evicted at once at the 10,000 bound. Round 2 kept a
+  key starting with `{` bare so default-key stores stayed readable; but a custom key that is itself JSON then met
+  another principal's old entry (an app keying profile "notes" as `{"id":"local:notes",...}` read what profile
+  "local:notes" chose before the upgrade). Old stores don't matter (Mario, D294: p4 isn't deployed; p2 and p3 lose a
+  language or theme pick once), so one rule: old picks are never read again and age out under the bound. Rejected: an
+  order list beside the picks (a splice per choice); the `{` carve-out; migrating old entries (they can't be told
+  apart from a custom JSON key).
