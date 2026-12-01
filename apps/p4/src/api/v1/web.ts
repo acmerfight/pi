@@ -69,24 +69,29 @@ export type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil
 export type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 export {
 	type Action,
-	type FamilyMemberListing,
+	headingOf,
+	type InterfaceView,
+	type InterfaceViewProps,
+	interfaceHeading,
+	interfaceViews,
 	type MakeProps,
 	type Names,
 	pluginTitle,
 	type ThingHold,
 	type ThingViewProps,
-	thingFamilyMemberPage,
 	thingPage,
 	useAction,
 	useAgentName,
 	useErrorText,
-	useFamilyMembers,
 	useGroup,
+	useMakeIn,
 	useMe,
 	useMessageText,
 	useNames,
 	useThing,
 	useWorkspace,
+	type WorkspacePageParts,
+	workspacePage,
 } from "../../../plugins/things/contract.web.ts";
 
 /**

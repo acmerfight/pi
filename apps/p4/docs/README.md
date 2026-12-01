@@ -33,7 +33,7 @@ needs while building. p3's history (its decisions, slice briefs and older design
 6. `names.md`: one name per thing; use these words in code, contracts and text.
 
 Then the target API: `target-api.md` (what plugins and apps are written against, section by section),
-`things-decisions.md` (the decisions behind it, items 1 to 182, newest last) and `tutorial/` (the target API taught
+`things-decisions.md` (the decisions behind it, items 1 to 186, newest last) and `tutorial/` (the target API taught
 chapter by chapter, one story; `tutorial/README.md`), kept true to the build with `target-api.md`.
 
 For depth, only when a guide sends you there: Chord's design (`packages/chord/docs/design.md`; §3 hosts and links, §6
@@ -77,7 +77,7 @@ Radius still titles both with p3, their names from before the move to p4.
 - [p4 tutorial: building plugins and apps on the target API (v3.5)](https://radius.earendil.com/artifact/01m8hzdr7cesjs1perjwhaeq29),
   the rendered `tutorial/` (diagrams and mocks).
 - [The p4 plugin API](https://radius.earendil.com/artifact/01m8p8pa15f5cb0nc335jb0c0y), a short tutorial for
-  newcomers: notes built host by host (server, page, worker), families, apps; start here, then the full tutorial.
+  newcomers: notes built host by host (server, page, worker), interfaces, apps; start here, then the full tutorial.
 - [Harness work in p4](https://radius.earendil.com/artifact/01m8q44s9dekvb9htjaqbwwxwe), the companion for harness
   work: where the harness runs, a kind's part, tools and code mode, environments, models and settings, always-installed
   extensions, and how to test a part's tools in a real worker.

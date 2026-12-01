@@ -3,9 +3,10 @@
 // p4's own names listed here exactly. An item that adds a name to an entry point (the things layer's `defineThing`, a
 // built-in plugin's kind) adds it to this list in the same change, so every promise the API makes is a deliberate one.
 // Types leave no trace at run time. The things layer (ERNDL-1244) adds its shared names and kinds, its server objects
-// and helpers, its page hooks and `thingHarness`. `api.test.ts` pins the module graphs (`/v1` holds no Node module, a
-// worker never reaches `/v1/server`); the bases' file lists (`bases.test.ts`, with the base change detection) pin each
-// base's files.
+// and helpers, its page hooks and `thingHarness`; ERNDL-1346 its interfaces' (`defineInterface`, `thingInterface`,
+// `thingAs`, the interface-wide parts, headings and views). `api.test.ts` pins the module graphs (`/v1` holds no Node
+// module, a worker never reaches `/v1/server`); the bases' file lists (`bases.test.ts`, with the base change detection)
+// pin each base's files.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -43,11 +44,14 @@ describe("the entry points", () => {
 			"LINK_PROTOCOL",
 			"Location",
 			"MAIN_CONVERSATION",
+			"MAKE_ANY",
 			"ModelChoice",
 			"NotesKind",
 			"Origin",
 			"P4Principal",
 			"Party",
+			"Pi",
+			"Plain",
 			"SIGN_IN_STORAGE",
 			"Server",
 			"Session",
@@ -55,13 +59,15 @@ describe("the entry points", () => {
 			"TOKEN_PROTOCOL",
 			"ThinkingLevel",
 			"Workspace",
-			"WorkspaceKind",
 			"contribute",
 			"conversationId",
 			"conversationKey",
+			"defineInterface",
 			"defineThing",
-			"defineThingFamily",
-			"familyMemberParts",
+			"defineWorkspace",
+			"evolveInterface",
+			"makeTick",
+			"mayMake",
 			"partyKey",
 			"reportError",
 			"sourceKey",
@@ -96,22 +102,24 @@ describe("the entry points", () => {
 			"clearStaleLock",
 			"crossed",
 			"crossedReport",
-			"familyMembersOf",
 			"givesTo",
 			"hashToken",
 			"makeThing",
+			"makeWorkspace",
 			"matchesHash",
 			"newToken",
 			"processLock",
 			"runsAll",
 			"sameStart",
 			"startSetOf",
-			"thingFamilyMemberServer",
+			"thingAs",
+			"thingInterface",
 			"thingServer",
 			"uncrossed",
 			"uncrossedReport",
 			"workerControl",
 			"workerMessage",
+			"workspaceServer",
 		]);
 	});
 
@@ -127,6 +135,7 @@ describe("the entry points", () => {
 			"HarnessPlugins",
 			"HarnessSettings",
 			"HeldThings",
+			"InterfaceHarnessParts",
 			"LiveDoc",
 			"NodeExecutionEnv",
 			"ROOT_CONVERSATION_ID",
@@ -155,8 +164,8 @@ describe("the entry points", () => {
 			"fauxToolCall",
 			"hook",
 			"lazyStream",
+			"makeAsAgent",
 			"section",
-			"thingFamilyMemberHarness",
 			"thingHarness",
 			"uploadSession",
 			"withChordHost",
@@ -176,24 +185,27 @@ describe("the entry points", () => {
 				"PageRoot",
 				"componentOf",
 				"defineComponent",
+				"headingOf",
+				"interfaceHeading",
+				"interfaceViews",
 				"navigate",
 				"pluginTitle",
 				"redirect",
 				"targetPath",
-				"thingFamilyMemberPage",
 				"thingPage",
 				"useAction",
 				"useAgentName",
 				"useComponent",
 				"useErrorText",
-				"useFamilyMembers",
 				"useGroup",
+				"useMakeIn",
 				"useMe",
 				"useMessageText",
 				"useNames",
 				"useRoute",
 				"useThing",
 				"useWorkspace",
+				"workspacePage",
 			],
 		);
 		// Decision 167's additions among them.

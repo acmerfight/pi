@@ -1,13 +1,18 @@
 // The page's side of the host bridge (`bridge.ts`), one per page while this plugin is loaded. In a browser (no
-// `window.piHost`) it does nothing and the page stays as it is. In an app it says `hello` at once, applies the first
-// values before the page's first render (it starts with the page's host-lifetime objects, which the page renders
-// after), applies every change the app sends, and tells the app where its controls are in the titlebar area. It answers
-// `ready` once at its start and to each `show` the app sends after a commit: once the page's first frame with content
-// is on screen and the frame with the latest values is, it samples its controls, sends them and `ready`, both with the
-// latest values' number (the app uncovers the page only on a `ready` with a number it sent after the document's commit:
-// no flash). A page that comes back from the back-forward cache needs nothing of its own: the app's `show` asks it.
-// Its controls carry the number of the values they were sampled with. A malformed value from the app is ignored and
-// reported: the page keeps the values it had; one in another version is ignored quietly.
+// `window.piHost`) it does nothing and the page stays as it is. In an app it says `hello` at once and listens to the
+// app. Once values in its version came (the first ones, before the page's first render: it starts with the page's
+// host-lifetime objects, which the page renders after), it emulates the browser's overlay, applies those values and
+// every change the app sends, and answers the app's pointer in the titlebar area with the control under it
+// (`controls.ts`), with the latest values' number; until then (an app of another version, malformed first values) the
+// page keeps its own layout and overlay and answers nothing. It answers `ready` once at its start and to each `show`
+// the app sends after a commit: once the page's first frame with content is on screen and the frame with the latest
+// values is, with the latest values' number (the app uncovers the page only on a `ready` with a number it sent after
+// the document's commit: no flash). A page that comes back from the back-forward cache needs nothing of its own: the
+// app's `show` asks it. A bridge that stops (an apply of the plugin replaced or removed it) says `bye`: the app asks
+// again, so an answer of its about the pointer counts no more. Removed for good, it also takes the safe areas off the
+// page, which is laid out as in a browser again (Astra, review round 7: else a removed bridge's last values stayed). A
+// malformed message from the app is ignored and reported: the page keeps the values it had; one in another version is
+// ignored quietly.
 
 import {
 	BACKGROUND_CONTEXT,
@@ -28,14 +33,18 @@ import {
 	VERSION,
 } from "./bridge.ts";
 import { TitlebarControls } from "./controls.ts";
-import { applySafeAreas, emulateOverlay, type Overlay } from "./safe-areas.ts";
+import { applySafeAreas, emulateOverlay, type Overlay, withdrawSafeAreas } from "./safe-areas.ts";
 
 /** Serves the page's side of the host bridge on `host` (Chord's: this page's). */
 export function servePageBridge(host: FacetHost<P3Principal>): void {
 	contribute(host, "host-bridge.page", (self) => {
 		self.open(
 			async () => pageBridge(),
-			(bridge) => bridge?.stop(),
+			(bridge, reason) => {
+				bridge?.stop();
+				// The plugin removed (`end`); replaced (`reload`), the next code takes the layout over as it is.
+				if (reason.kind === "end") bridge?.withdraw();
+			},
 		);
 	});
 }
@@ -48,10 +57,16 @@ function pageBridge(): PageBridge | undefined {
 	return new PageBridge(global);
 }
 
-/** The page's bridge to its app: started with the app's first values. */
+/**
+ * What the page keeps once values in its version came: the emulated overlay (none when the page's could not be
+ * replaced) and its answers about the app's pointer.
+ */
+type Started = { readonly overlay: Overlay | undefined; readonly controls: TitlebarControls };
+
+/** The page's bridge to its app, given the app's first values (`window.piHost`, whatever it holds). */
 class PageBridge {
-	readonly #overlay: Overlay | undefined;
-	readonly #controls: TitlebarControls;
+	/** The overlay and the answers about the pointer, once values in this version came. */
+	#started: Started | undefined;
 	readonly #cancelFirst: () => void;
 	/** Whether the page's first frame with content is on screen. */
 	#shown = false;
@@ -72,7 +87,12 @@ class PageBridge {
 			return;
 		}
 		// Checked against `HostMessage` just now.
-		const { kind, safeAreas, sequence } = message as HostMessage;
+		const checked = message as HostMessage;
+		if (checked.kind === "pointer") {
+			this.#started?.controls.pointer(checked.ask, checked.at);
+			return;
+		}
+		const { kind, safeAreas, sequence } = checked;
 		if (kind === "show") this.#owed = true;
 		// Values the app sent before the ones applied (the first values read at the start can be newer than a message
 		// still on its way): the page keeps the newer ones, and answers a late `show` with them.
@@ -82,12 +102,8 @@ class PageBridge {
 
 	constructor(first: unknown) {
 		send({ kind: "hello", version: VERSION });
-		this.#overlay = emulateOverlay();
-		this.#controls = new TitlebarControls((controls) =>
-			send({ kind: "controls", version: VERSION, sequence: this.#sequence, controls }),
-		);
 		addEventListener(HOST_EVENT, this.#received);
-		// An app of another version: the page keeps its own layout and says `hello`, which tells the app.
+		// An app of another version: the page keeps its own layout and overlay and says `hello`, which tells the app.
 		if (inThisVersion(first)) {
 			const why = checkValue(HostValues, first);
 			if (why === undefined) {
@@ -104,19 +120,33 @@ class PageBridge {
 		});
 	}
 
-	/** Stops following the app and the page. */
+	/** Stops following the app and the page, and tells the app: its answers about the pointer stand no more. */
 	stop(): void {
+		send({ kind: "bye", version: VERSION });
 		removeEventListener(HOST_EVENT, this.#received);
-		this.#controls.stop();
+		this.#started?.controls.stop();
 		this.#cancelFirst();
 		this.#cancelSettle();
 	}
 
-	/** Applies values numbered `sequence`; an answer owed waits for their frame. */
+	/** Takes the safe areas off the page, once stopped for good: the page is laid out as in a browser again. */
+	withdraw(): void {
+		if (this.#started !== undefined) withdrawSafeAreas(this.#started.overlay);
+	}
+
+	/**
+	 * Applies values numbered `sequence` (the first ones start the overlay and the controls); an answer owed waits for
+	 * their frame.
+	 */
 	#apply(areas: SafeAreas, sequence: number): void {
 		this.#sequence = sequence;
-		this.#controls.setArea(areas.titlebarArea);
-		applySafeAreas(areas, this.#overlay);
+		this.#started ??= {
+			overlay: emulateOverlay(),
+			controls: new TitlebarControls((ask, control) =>
+				send({ kind: "pointer", version: VERSION, sequence: this.#sequence, ask, control }),
+			),
+		};
+		applySafeAreas(areas, this.#started.overlay);
 		if (this.#owed) this.#settle();
 	}
 
@@ -134,15 +164,13 @@ class PageBridge {
 	}
 
 	/**
-	 * Answers the app once the page's first frame with content and the latest values' frame are on screen: its controls,
-	 * sampled now, then `ready`, both with those values' number (the answer follows its state: the app has the controls
-	 * of the page it uncovers).
+	 * Answers the app with `ready` and the latest values' number once the page's first frame with content and the
+	 * latest values' frame are on screen.
 	 */
 	#answer(): void {
 		// Owed: only a wait for owed values settles, and the first frame with content comes before any answer.
 		if (!this.#shown || !this.#settled) return;
 		this.#owed = false;
-		this.#controls.report();
 		send({ kind: "ready", version: VERSION, sequence: this.#sequence });
 	}
 }

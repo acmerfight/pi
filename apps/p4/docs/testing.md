@@ -21,9 +21,10 @@ repository, and slayer's `/tmp` has a `.git`: `TMPDIR=$(mktemp -d /var/tmp/x-XXX
 | Command (in `apps/p4`) | What |
 | --- | --- |
 | `npm run check` | Biome and TypeScript over p4 (the root check skips `apps/`); clean before every report |
-| `npm test` | every `test/*.test.ts`, `plugins/*/test/*.test.ts` and `bench/test/*.test.ts` (the compare's and each bench's, run quick), from source (with the terminals item, it builds the daemon first: `npm run build:daemon` in `apps/p3` today) |
+| `npm test` | every `test/*.test.ts` and `plugins/*/test/*.test.ts`, from source (with the terminals item, it builds the daemon first: `npm run build:daemon` in `apps/p3` today) |
+| `npm run test:bench` | every `bench/test/*.test.ts` (the compare's and each bench's, run quick): the daily run on main runs it, never an item's rounds or gates (rule 12) |
 | `node --conditions=source --disable-warning=ExperimentalWarning --test <file>` | one test file |
-| `npm run bench:compare -- [--quick] [bench ...]` | the benches A/B against origin/main (`performance.md`, "Comparing"); on slayer `--prepare` under `heavy.sh test`, then the compare under `heavy.sh bench` |
+| `npm run bench:compare -- [--quick] [bench ...]` | the benches A/B against origin/main (`performance.md`, "Comparing"), for chasing a regression of the daily run, never while building, reviewing or gating; on slayer `--prepare` under `heavy.sh test`, then the compare under `heavy.sh bench` |
 | `npm run release:p4:local -- --out /tmp/p4-release --force` (from the repository root) | builds and installs the release outside the repository and runs `test/release/*.test.ts` against it; `--bench` runs `bench/skeleton.ts` and `bench/harness.ts` against it: the latter's worker part is the memory test (p3's old base's, ported), and it fails when a worker passed the 55 MiB budget, which only a release run checks (`performance.md`) |
 
 Run the release command when your package changes what the release ships (its files, its dependencies) or what a
@@ -173,8 +174,11 @@ and restarts nothing. Never edit the checkout's own base files in a test.
 11. **No leaks:** a failed case closes its sockets and processes (`t.after`, `finally`); one leak hangs the runner.
 12. **Benches with every feature** that could regress performance (`performance.md`, "How to measure"): its
     benches in the result format, each with a test in `bench/test/` that runs it quick and pins the metrics it
-    declares (`bench/test/skeleton.test.ts`); `bench:compare` against origin/main before review, its output in the
-    report.
+    declares (`bench/test/skeleton.test.ts`, `bench/test/things.test.ts`). While the item is built, reviewed and gated
+    they only type-check (`npm run check` covers `bench/**`; a change that breaks a bench fixes it to compile): no
+    bench, bench test (`npm run test:bench`) or `bench:compare` runs then. Every bench and bench test runs once a day on
+    main (`performance.md`, "The daily run"), and a regression is chased from there. A bench with a p3 side records the
+    same names there (`--app p3`), so one run compares the two.
 
 ## A kind's tests
 
@@ -185,13 +189,13 @@ prefix are under `apps/p4/`; a case p4 has no kind for yet points at p3's (`apps
 **The helpers:** `kindServer` (`kind-server.ts`; its `giving` hands `fn` the kind's `HarnessPart` built from real
 references held as the session's worker, and `runTool`/`toolNames` take that part), `refused`, `checkCatalog`
 (`catalog.ts`), the test host `world` (`world.ts`, with `stop` for a restart on the same file, `crash` for a process
-dying under its store, `runs(job)` for the things store's unsettled job runs), the reference model of
-the access rules (`reference.ts`, against which `access.test.ts` runs random writes), the family tests' device family
-(`devices.ts`: two members from two plugins, the remote one at version 2 with a `migrate`, and that plugin at version 1
-for a downgrade) and the mutation check (`mutations.ts`, on the shared runner `test/mutate.ts`, run by hand through
-`heavy.sh test`: each rule undone in a copy, spliced in and read back, one test must fail; a rule of the types,
-`types: true`, fails the type check of its test; `--rule=<rule>` runs only the named ones, each run in a copy of its
-own, so a round checks the rules it adds or changes side by side). A test of a things plugin module imports
+dying under its store, `runs(job)` for the things store's unsettled job runs), the reference model of the access rules
+(`reference.ts`, against which `access.test.ts` runs random writes), the interface tests' test interface (`devices.ts`:
+a device interface and two kinds implementing it from two plugins, `test.local` and `test.remote` with an address in its
+own store behind its own Edit tick) and the mutation check (`mutations.ts`, on the shared runner `test/mutate.ts`, run
+by hand through `heavy.sh test`: each rule undone in a copy, spliced in and read back, one test must fail; a rule of the
+types, `types: true`, fails the type check of its test; `--rule=<rule>` runs only the named ones, each run in a copy of
+its own, so a round checks the rules it adds or changes side by side). A test of a things plugin module imports
 `@earendil-works/p4/v1` before it: `/v1` re-exports the things layer's shared modules, which import `/v1` in turn, so
 one of them loaded first would meet `/v1` half-loaded (`plugins/things/test/messages.test.ts`). A part that needs the
 real harness (its tools in a conversation, a model's answer, a restart) is tested with the harness's test world,
