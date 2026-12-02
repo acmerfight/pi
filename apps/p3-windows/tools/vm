@@ -15,7 +15,7 @@
 #   tools/vm ui-test [filter]   build, then the UI tests (Pi.UITests) in the desktop session; they take the screen
 #   tools/vm run                start the app in the desktop session, with WebView2's DevTools on 9222
 #   tools/vm dev                build + run
-#   tools/vm stop               stop the app
+#   tools/vm stop               stop the app (the Debug build)
 #   tools/vm publish [rid]      Release, Native AOT, to C:\dev\p3-windows-publish\<rid> (setup --native-aot)
 #   tools/vm measure [rid] [n]  publish, then size, and on the stand-in's page and on a blank page (tools/blank.html)
 #                               time to the page shown and settled memory of the published app (n launches after a
@@ -27,6 +27,11 @@
 #   tools/vm trace [seconds]    CPU trace of the running app (dotnet-trace), copied to /tmp/win11-trace.speedscope.json
 #   tools/vm ps '<command>'     run a PowerShell command in the VM (session 0: no desktop)
 #   tools/vm ssh                interactive shell in the VM
+#
+# The VM's checkout and published app are shared by every session on this Mac: a command that syncs or stops the Debug
+# build's Pi holds a lock from then to its end, a publish and a measure from before their sync to their last write, and
+# one that finds it held by another refuses (the error names the lock's file, to remove by hand when its holder was
+# killed outright).
 #
 # Settings: PI_WIN_TARGET; PI_WIN_STATE (SSH key and known hosts, default ~/.config/pi-windows);
 # PI_WIN_QEMU_DIR (default ~/Developer/VMs/win11), PI_WIN_QEMU_USER (default: your user name on the Mac);
@@ -206,7 +211,9 @@ exit \$code"
 
 # The app's folder, without build output; what is no longer on the Mac goes in the VM too (the build compiles every file
 # it finds), the build output stays.
+# Under the lock, held from here to the command's end unless this run holds it already.
 sync() {
+	hold
 	ps "New-Item -ItemType Directory -Force '$REMOTE' | Out-Null
 Get-ChildItem '$REMOTE' -Recurse -File | Where-Object { \$_.FullName -notmatch '\\\\(bin|obj|TestResults)\\\\' } | Remove-Item -Force"
 	COPYFILE_DISABLE=1 tar -czf - -C "$APP" --exclude bin --exclude obj --exclude .vs --exclude TestResults . |
@@ -250,8 +257,13 @@ foreach (\$f in \$files) {
 	rm -rf "$back"
 }
 
+# The Debug build's Pi only ($EXE): the published app a measure runs, and any other Pi, are left as they are.
 stop() {
-	ps "Get-Process Pi -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 300"
+	# Under the lock: the Debug build's Pi is the app another session's UI tests may be running.
+	hold
+	ps "$ARCH; \$exe = $EXE
+Get-Process Pi -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq \$exe } | Stop-Process -Force
+Start-Sleep -Milliseconds 300"
 }
 
 DOTNET='C:\Tools\dotnet\dotnet.exe'
@@ -300,8 +312,37 @@ check_rid() {
 	esac
 }
 
+# The VM's checkout and published app, held by one run at a time (its id inside, LOCK_ID while this run holds it): a
+# command that syncs or stops the Debug build's Pi (run and stop too), a publish or a measure.
+LOCK="$PUBLISH.lock"
+LOCK_ID=''
+
+# Takes the lock for this run, a $1 (the command), and releases it when bash exits; refused while another holds it.
+lock() {
+	LOCK_ID=$1-$(uuidgen | tr -d - | tr '[:upper:]' '[:lower:]')
+	# Released only by its holder (global: the trap reads it when bash exits), and armed before the attempt: a lock
+	# taken whose reply SSH lost is released all the same; one refused stays its holder's.
+	UNLOCK="if ((Get-Content '$LOCK' -ErrorAction SilentlyContinue) -eq '$LOCK_ID') { Remove-Item -Force '$LOCK' }"
+	trap 'ps "$UNLOCK"' EXIT
+	ps "New-Item -ItemType Directory -Force (Split-Path '$LOCK') | Out-Null
+try { New-Item -ItemType File -Path '$LOCK' -Value '$LOCK_ID' -ErrorAction Stop | Out-Null } catch {
+Write-Error \"\$(Get-Content '$LOCK' -ErrorAction SilentlyContinue) holds the VM's checkout and published app; if it no longer runs, remove $LOCK\" }"
+}
+
+# Takes the lock for the command under way unless this run holds it already; held to the command's end.
+hold() {
+	[ -n "$LOCK_ID" ] || lock "$cmd"
+}
+
+# Releases the lock; the trap stays armed until the release came back (one again finds the lock not this run's).
+unlock() {
+	ps "$UNLOCK"
+	trap - EXIT
+	LOCK_ID=''
+}
+
 # The published app in the folder it replaces is stopped first (its files are in use); a Pi running from anywhere else
-# (the Debug build, a developer's) is left as it is.
+# (the Debug build, a developer's) is left as it is. Run while this run holds the lock.
 publish() {
 	check_rid "${1:-}"
 	sync
@@ -326,12 +367,14 @@ MEASURE_DATA='$env:LOCALAPPDATA\pi-measure\WebView2'
 
 measure() {
 	local rid=${1:-} runs=${2:-5} dir exe page
-	# This measure's own: its stop marker and its scheduled tasks are told by it (Astra, the Polish re-review).
-	MEASURE_ID=measure-$(uuidgen | tr -d - | tr '[:upper:]' '[:lower:]')
 	case "$runs" in '' | *[!0-9]*) echo "measure: runs must be a whole number" >&2; exit 2 ;; esac
 	[ "$runs" -ge 1 ] || { echo "measure: at least 1 run after the first launch" >&2; exit 2; }
 	check_rid "$rid"
 	[ -n "$rid" ] || rid=$(ps "$ARCH; \$rid" | tr -d '\r')
+	# Another measure or a publish would stop this one's app, share its data folder and take its page's backup away.
+	lock measure
+	# This measure's own: its stop marker and its scheduled tasks are told by it.
+	MEASURE_ID=$LOCK_ID
 	publish "$rid"
 	dir="$PUBLISH\\$rid"
 	exe="$dir\\Pi.exe"
@@ -344,26 +387,28 @@ measure() {
 try { & '$REMOTE\\tools\\measure.ps1' stop '$exe' \"$MEASURE_DATA\" } finally {
 if (Test-Path '$page.measured') { Move-Item -Force '$page.measured' '$page' }
 # This measure's scheduled task, left registered when the SSH command that waited for it was cut off: told by the id
-# in its command (encoded in its arguments), never another session's (Opus, Astra, the Polish re-review); one still
-# running is given 30 s to see the stop and end first.
+# in its command (encoded in its arguments), never another session's; one still running is given 30 s to see the stop
+# and end first.
 \$ours = { @(Get-ScheduledTask -TaskName 'desktop-run-*' | Where-Object {
 [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String((\$_.Actions[0].Arguments -split ' ')[-1])) -match '$MEASURE_ID' }) }
 \$deadline = (Get-Date).AddSeconds(30)
 while (@(& \$ours | Where-Object State -eq 'Running').Count -gt 0 -and (Get-Date) -lt \$deadline) { Start-Sleep 1 }
 if (@(& \$ours | Where-Object State -eq 'Running').Count -gt 0) {
-# Still running: its marker stays for it to see (Astra, the Polish re-review).
-Write-Warning 'measure: its task still runs after 30 s; its stop marker stays, the task stays registered'
+# Still running: its marker stays for it to see, and the lock stays its.
+Write-Warning 'measure: its task still runs after 30 s; its stop marker and the lock stay, the task stays registered'
 } else {
 & \$ours | Unregister-ScheduledTask -Confirm:\$false
-# Last: no task of this measure is left to start and miss it (Opus, the Polish re-review: the markers piled up).
-Remove-Item -Force \"$MEASURE_DATA.$MEASURE_ID.stop\" -ErrorAction SilentlyContinue } }"
+# Last: no task of this measure is left to start and miss it (the markers piled up).
+Remove-Item -Force \"$MEASURE_DATA.$MEASURE_ID.stop\" -ErrorAction SilentlyContinue
+$UNLOCK } }"
 	trap 'ps "$cleanup"' EXIT
 	measure_page "$exe" "the stand-in's page" "$runs"
 	ps "Copy-Item -Force '$page' '$page.measured'; Copy-Item -Force '$REMOTE\\tools\\blank.html' '$page'"
 	measure_page "$exe" "a blank page" "$runs"
-	# Put back before the cleanup is disarmed (Astra, the Polish review).
+	# Put back while the lock is held and the cleanup armed; then only the release is left to do.
 	ps "if (Test-Path '$page.measured') { Move-Item -Force '$page.measured' '$page' }"
-	trap - EXIT
+	trap 'ps "$UNLOCK"' EXIT
+	unlock
 }
 
 measure_page() {
@@ -387,7 +432,7 @@ tunnel() {
 cmd=${1:-}
 shift || true
 case "$cmd" in
-	""|help|-h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	""|help|-h|--help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	format) [ $# -eq 0 ] || [ "$*" = "--check" ] || { echo "usage: tools/vm format [--check]" >&2; exit 2; } ;;
 esac
 resolve_target
@@ -402,7 +447,7 @@ case "$cmd" in
 	run) run ;;
 	dev) build; run ;;
 	stop) stop ;;
-	publish) publish "${1:-}" ;;
+	publish) check_rid "${1:-}"; lock publish; publish "${1:-}"; unlock ;;
 	measure) measure "${1:-}" "${2:-}" ;;
 	shot) shot "${1:-}" ;;
 	page-shot) tunnel; node "$HERE/cdp.mjs" "$DEVTOOLS_PORT" screenshot "${1:-/tmp/win11-page.png}" ;;

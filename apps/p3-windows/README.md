@@ -61,8 +61,11 @@ check` does not cover C#.
 - **`Pi.Core.Tests`** (MSTest): the safe areas and their JSON, the host bridge's messages and scripts (the values'
   numbers included) and from which origin a message is taken, the Pi's origin, the window's caption and what a resize
   makes anew, when the page is shown (the cover: by the number of the values its `ready` and controls say), where a
-  link goes, and the model of the page driven with WebView2's events in their orders (the sign-in and its channel, a
-  document a replaced navigation left, a Pi gone, a failed call into the web view and the browser gone, either first).
+  link goes (only a person opens another app), the first values' script, the window's recoveries, and the model of the
+  page driven with WebView2's events in their orders (the sign-in and its channel, a document a replaced navigation
+  left, a Pi gone, a failed call into the web view and the browser gone, either first, each recovery once until a page
+  is shown, across web views). The model's later work runs on the test's own thread (`TestThread.cs`), never waited for
+  with a sleep.
 - **`Pi.UITests`** (MSTest with FlaUI and Windows' hit test, on the app `PI_APP` names):
   - the page loads and shows the values the app measured; its top bar controls stay clear of the caption buttons;
   - Windows answers caption on the empty bar, client on the page's controls, minimize, maximize (Snap Layouts) and close
@@ -88,8 +91,11 @@ check` does not cover C#.
 - **By hand, at sign-off,** with a GPU: Snap Layouts on hover; F11 in and out; light and dark, the caption glyphs
   included; no flash and no jump while loading; 100, 150 and 200 % scaling and moving between screens; the text size
   changed while the app runs; copy and paste, F5, DevTools (F12) in a Release build; x64 on a PC.
-- **The page's side** of the bridge is p3's (`apps/p3/plugins/host-bridge/test/`), in Chromium, WebView2's channel
-  included.
+- **The page's side** of the bridge, in the form this app speaks (controls reported by the page, p3's `c8eb96f89`), is
+  the stand-in's `Pi/StandIn/bridge.js`, exercised by the UI tests; p3's own tests (`apps/p3/plugins/host-bridge/test/`)
+  now cover its pointer form, which this app takes on with its switch.
+- **Not tested:** which failed loads mean the Pi is gone (`PageHost.Unreachable`, over WebView2's own error status,
+  which Pi.Core cannot name): the stand-in is never unreachable. A real channel comes with ERNDL-1088.
 
 ## Known limits
 
@@ -109,6 +115,8 @@ check` does not cover C#.
   a script throw, which WebView2 reports as a script that ran (its result is `null`, as for a document on another
   origin), so the app cannot tell. Such a page misses the values or the `show` and stays covered, as one without the
   bridge does.
+- Downloads, permission prompts and script dialogs (`alert`, `beforeunload`) are WebView2's own, also while the cover
+  is up: the host bridge's downloads are ERNDL-1204, the permissions ERNDL-1225.
 - A page's `requestFullscreen` is not handled: WebView2 fills the window with the element but the window stays as it
   is (its caption buttons over the page, no full screen). The app's answer to it, as the macOS app's, is ERNDL-1211
   and ERNDL-1204.
@@ -116,12 +124,13 @@ check` does not cover C#.
 ## How it is built
 
 - `Pi.Core/`: what the app decides without Windows (no Windows dependency): the safe areas (`SafeAreas.cs`), the host
-  bridge's app side (`HostBridge.cs`; its wire format is `apps/p3/plugins/host-bridge/bridge.ts`), the window's caption
-  (`CaptionRegions.cs`) and its titlebar as measured (`TitlebarLayout.cs`), what the window shows, as one state machine
-  (`WindowState.cs`, with `NavigationIds.cs`), the model of the page that drives it with the web view's events, the
-  sign-in and the failures of calls into the web view (`PageModel.cs`), where a link goes (`PageNavigation.cs`), the
-  channel to the Pi (`PiChannel.cs`), its origin (`PiOrigin.cs`), its WebView2 profile's name (`PiProfile.cs`), the
-  page's background colour (`PageBackground.cs`).
+  bridge's app side (`HostBridge.cs`; its wire format is `apps/p3/plugins/host-bridge/bridge.ts` as of `c8eb96f89`), the
+  window's caption (`CaptionRegions.cs`) and its titlebar as measured (`TitlebarLayout.cs`), what the window shows, as
+  one state machine (`WindowState.cs`, with `NavigationIds.cs`), the model of the page that drives it with the web
+  view's events, the sign-in and the failures of calls into the web view (`PageModel.cs`), the window's recoveries
+  before a page is shown again (`RecoveryBudget.cs`), the first values' script (`FirstValuesInstaller.cs`), where a link
+  goes (`PageNavigation.cs`), the channel to the Pi (`PiChannel.cs`), its origin (`PiOrigin.cs`), its WebView2 profile's
+  name (`PiProfile.cs`), the page's background colour (`PageBackground.cs`).
 - `Pi/`: the app. `PiWindow.xaml.cs` is the window: its title bar, the measuring, the caption regions, the cover and
   the keyboard while it is up, the theme, full screen. `PageHost.cs` is one web view: it tells the model of the page
   WebView2's events and does what the model asks. `WebViewBridge.cs` makes the host bridge's calls into WebView2,

@@ -48,6 +48,7 @@ import type {
 	MappedTableOf,
 	ScalarNames,
 } from "../store/cache.ts";
+import { type CommitChanges, CommitFeed } from "../store/cache-commit.ts";
 import type { OrderedFormOf } from "../store/cache-ordered.ts";
 import { checkExposedOnce } from "../store/column-set.ts";
 import type { Columns, RowOf } from "../store/columns.ts";
@@ -98,7 +99,14 @@ import {
 import type { ChordObject, Served, ServedAdmission } from "./object.ts";
 import { OPENING } from "./old-work.ts";
 import type { ResolvedOrdered } from "./ordered-member.ts";
-import { OrderedSource, type OrderedValueAttach } from "./ordered-source.ts";
+import {
+	type OrderedAttaching,
+	type OrderedOverAttach,
+	OrderedSource,
+	type OrderedValueAttach,
+	type OrderedValueOverAttach,
+	orderedOver,
+} from "./ordered-source.ts";
 import { OwnLiveQuery } from "./own-query.ts";
 import { QueryFacade } from "./query-facade.ts";
 import type { Reader } from "./query-reader.ts";
@@ -259,6 +267,25 @@ export interface Self<P extends Principal = Principal> extends RoutineDeclaratio
 	 */
 	list<T>(name: string, rows: OrderedRows<T>, options: ListOptions): ListHandle<T>;
 	/**
+	 * An ordered member's implementation over a changing input (ERNDL-1399): `attach` runs for the value `over` (a
+	 * writable of this attempt's) holds, as `self.ordered(attach)`'s attach does; each new value (by identity) is
+	 * another input. After each batch that changed `over` (A, B, A in one batch changes nothing) the attachment of the
+	 * input before is let go of (its calls and its late settlement count no more; detached before the next attach
+	 * starts), every list over the member starts its window again as a first page of the new input within the same
+	 * list object (a `more` asked meanwhile is one of its pages, those asked before drop), and the new input attaches
+	 * while a list reads it; each list shows its rows until the new input's first value, then switches in one frame. A
+	 * list's kept end is a position of its input: another input opens a first page. The input is the attempt's: this
+	 * object's restart is another input (its lists open a first page of the writable's initial value). (Listed before
+	 * the forms below, so that a mistake in those is told against theirs.)
+	 */
+	ordered<S, T extends JsonValue>(over: Writable<S>, attach: OrderedOverAttach<S, T>): OrderedRows<T>;
+	/** `self.ordered(over, attach)` over the owner's values (`project`), as `self.ordered(attach, { project })`. */
+	ordered<S, V, T extends JsonValue>(
+		over: Writable<S>,
+		attach: OrderedValueOverAttach<S, V>,
+		options: OrderedSourceOptions<V, T>,
+	): OrderedRows<T>;
+	/**
 	 * The implementation of an ordered member (ERNDL-1317): another runtime's rows in the member's order, attached
 	 * (`attach`, as `self.follow`'s: the whole array as its value, each change a call with the ops on it, top-level
 	 * splices in ascending order the cheap path, `sortedSplices` makes them; a call's `retired` is ignored) only while a
@@ -370,6 +397,14 @@ export interface StoreSelf<P extends Principal = Principal> extends Self<P> {
 		const O extends { readonly [name: string]: OrderedFormOf<C, keyof M & string> } = Record<never, never>,
 		const Sc extends Schema | undefined = undefined,
 	>(table: Table<C, K>, spec: MappedSpec<C, N, M, I, O> & { readonly schema?: Sc }): MappedTableOf<C, K, M, I, O>;
+	/**
+	 * Calls `listener` once per adopted commit that changed any of this object's caches (ERNDL-1389, design §10 "Cached
+	 * tables"), with all of them (`commit.changes(cache)`): after every cache of the commit adopted it and their
+	 * per-table listeners ran, inside the commit's publication, before its transaction resolves; one call per commit of
+	 * a group, in queue order. A listener reads caches; a `self.tx` there rejects `invalid/reentrant`. One that throws
+	 * is removed and reported (`listener_error`), and the commit stands. Ends with the attempt.
+	 */
+	subscribeCommit(listener: (commit: CommitChanges) => void): void;
 	/**
 	 * Contributes `value` to registry `R` from the moment this object is live until it ends, fails or restarts (R21: a
 	 * host-lifetime object): a plain value, or a Chord watchable of one (followed: its change recomposes). At most one
@@ -537,6 +572,8 @@ type AttemptExtras = {
 	current: unknown;
 	/** Its caches (`self.cache`), loaded at activation and ended with it; made by the first. */
 	caches: AttemptCaches | undefined;
+	/** Its caches' commit listeners (`self.subscribeCommit`); made by the first cache or listener, ended with it. */
+	commits: CommitFeed | undefined;
 };
 
 /**
@@ -731,10 +768,22 @@ export class Attempt implements StoreSelf, KeyDeclarer, RegistryWaiter {
 		if (!(table instanceof TableHandle) || this.#extras?.tables?.get(table.definition.name) !== table) {
 			throw undeclaredTable(label, "cache");
 		}
-		this.#more().caches ??= new AttemptCaches(table.store);
+		this.#more().caches ??= new AttemptCaches(table.store, this.#commitFeed());
 		// The spec is checked against the table's columns; its rows and reads are typed by `StoreSelf.cache`'s forms.
 		const { definition, sql } = table;
 		return this.#extras!.caches!.declare(definition, sql.table, spec as DeclaredSpec, label) as never;
+	}
+
+	subscribeCommit(listener: (commit: CommitChanges) => void): void {
+		this.#assertDeclaring("subscribeCommit");
+		this.#commitFeed().listen(listener);
+	}
+
+	/** Its caches' commit feed, made by the first `self.cache` or `self.subscribeCommit`. */
+	#commitFeed(): CommitFeed {
+		const more = this.#more();
+		more.commits ??= new CommitFeed();
+		return more.commits;
 	}
 
 	queries<C extends Columns, K extends readonly string[], T, A extends { readonly [query: string]: unknown }>(
@@ -809,14 +858,24 @@ export class Attempt implements StoreSelf, KeyDeclarer, RegistryWaiter {
 	}
 
 	ordered<T extends JsonValue>(
-		attach: FollowAttach<unknown[]> | OrderedValueAttach<unknown>,
-		options?: OrderedSourceOptions<unknown, JsonValue>,
+		first: FollowAttach<unknown[]> | OrderedValueAttach<unknown> | Writable<unknown>,
+		second?:
+			| OrderedSourceOptions<unknown, JsonValue>
+			| OrderedOverAttach<unknown, unknown>
+			| OrderedValueOverAttach<unknown, unknown>,
+		third?: OrderedSourceOptions<unknown, JsonValue>,
 	): OrderedRows<T> {
 		this.#assertDeclaring("ordered");
 		const { host, label } = this.#object;
+		// The forms differ by their second argument: an attach after the input, else the options. Either observer's calls
+		// are a value and ops on it: the source reads the ops as splices or takes it whole.
+		const over = typeof second === "function";
+		const attaching: OrderedAttaching = over
+			? { kind: "over", over: orderedOver(first, label), attach: second as OrderedOverAttach<unknown, unknown> }
+			: { kind: "fixed", attach: first as FollowAttach<unknown[]> };
+		const options = over ? third : (second as OrderedSourceOptions<unknown, JsonValue> | undefined);
 		const source = new OrderedSource(
-			// Either observer's calls are a value and ops on it: the source reads the ops as splices or takes it whole.
-			attach as FollowAttach<unknown[]>,
+			attaching,
 			{
 				label,
 				// Its attachments run as the live object's work: no activation span, no opener mark.
@@ -1728,8 +1787,10 @@ export class Attempt implements StoreSelf, KeyDeclarer, RegistryWaiter {
 		// The named queries it offered are offered no more (slice 14 §3.2): their readers' reads leave the store's
 		// index before a successor prepares the tables, and read the successor's queries when it is live.
 		for (const handle of this.#extras?.tables?.values() ?? NO_ITEMS) handle.store.reads.retire(handle);
-		// Its caches are kept current no more, and their reads throw the object's error.
+		// Its caches are kept current no more, and their reads throw the object's error; its commit listeners go, also
+		// when a factory declared some and no cache.
 		this.#extras?.caches?.end(ended);
+		this.#extras?.commits?.end();
 		for (const follow of this.#follows) follow.detach();
 		for (const source of this.#extras?.sources ?? NO_ITEMS) source.detach();
 		for (const source of this.#extras?.ordered ?? NO_ITEMS) source.detach();
@@ -2382,6 +2443,7 @@ export class Attempt implements StoreSelf, KeyDeclarer, RegistryWaiter {
 			ordered: undefined,
 			current: undefined,
 			caches: undefined,
+			commits: undefined,
 		};
 		return this.#extras;
 	}

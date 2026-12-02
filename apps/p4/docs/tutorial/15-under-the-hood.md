@@ -108,8 +108,7 @@ or none.
 
 | Table (target) | One row is |
 |---|---|
-| `things.things` (new columns) | a thing's `name`, `view`, its maker and `linkCount` (how many workspaces link it, kept in the commit that links or unlinks it); workspaces are not in it (their lines in `things.workspaces` hold their workspace kind, name and maker) |
-| `things.seeds` | a seed key per workspace and kind, and its thing, or `removed` once people removed it, so a retried `made` doesn't bring it back |
+| `things.things` (new columns) | a thing's `name`, `view`, `fixed` (a workspace's fixed thing), its maker and `linkCount` (how many workspaces link it, kept in the commit that links or unlinks it); workspaces are not in it (their lines in `things.workspaces` hold their workspace kind, name and maker) |
 | `things.requests` | a request, its derived reply address and its `RequestOutcome` (chapter 10) |
 | `things.approvals` | an approval record (chapter 14) |
 | `things.secrets` | which secrets a vault holds; a make in progress reserves one with `reserved: true` |
@@ -117,8 +116,9 @@ or none.
 
 Deletion runs as the `things.retire` job (below). A make is two jobs, each only when a part has the hook:
 `things.making` from its first write until it commits (cut off by a crash, its finish clears what `making` may have
-prepared, unless the thing committed) and `things.made`, started in the commit with the resolved input, run again after
-a restart until `made` succeeded.
+prepared, unless the thing committed) and `things.made`, a thing kind's, started in the commit with the input, run again
+after a restart until `made` succeeded; a workspace kind has no `made`. (Main's workspace kinds still have `made` with
+their resolved input; it goes: [ERNDL-1249](https://linear.app/earendil/issue/ERNDL-1249), planned.)
 
 ## One commit per write
 
@@ -127,7 +127,7 @@ saw his old ticks, the ✕ would be a suggestion. **Rule:** every write goes thr
 in the access index's queue and records what it touched; after the commit the index reads exactly that again, before
 the write answers. A checked write (Leo's Make, a Link that checks both ends) asks the index in the same operation,
 so nothing changes between check and commit. After the commit come the effects outside it: delete hooks, ending
-sign-ins, `made` hooks and seeds.
+sign-ins, `made` hooks.
 
 ## The access index
 
@@ -310,11 +310,11 @@ existence check per write), C (a Chord-level `ownedBy` declaration checked in th
 
 ## Data and migrations
 
-- **Until p4's first deploy stored data may be wiped:** p4's tables and contracts change in place at version 1 and
-  nobody writes migrations. That deploy is p3-base switching from p3 to p4, once p4 can sign in and show its chrome;
-  p4's data starts fresh there.
-- **From p4's first deploy** every change bumps its version: a table's with `evolveTable`, and a kind's change, of its
-  members or its ticks, is its next version (below).
+- **Until p4's first lasting deploy stored data may be wiped:** p4's tables and contracts change in place at version 1
+  and nobody writes migrations. p4.mariozechner.at, where every landing deploys p4, is an ephemeral test instance whose
+  data is wiped whenever that is simpler; the first lasting deploy is the team's own p4, and it starts the migrations.
+- **From p4's first lasting deploy** every change bumps its version: a table's with `evolveTable`, and a kind's change,
+  of its members or its ticks, is its next version (below).
 - **A thing's data lives as long as its thing:** `deleted` clears it (above).
 
 A table version, as main's session defaults went through them: each version is one `evolveTable` over the one before,
@@ -432,7 +432,7 @@ clears "Milk". No call from before the restart can still be running.
 | the access index | answers computed top down, kept per workspace, re-read only where a commit touched |
 | `admitThing`, `Gives`, seals | a reference loses members the moment a tick goes; running calls are rejected |
 | option R (a delete job, counted calls, rerun) | a late write is removed; a kind writes only a repeatable `deleted` |
-| `evolveTable`, a kind's `version` with `Kind.evolve` and `tickMapping` | stored data and grants survive changes from p4's first deploy on |
+| `evolveTable`, a kind's `version` with `Kind.evolve` and `tickMapping` | stored data and grants survive changes from p4's first lasting deploy on (the team's own; p4.mariozechner.at is an ephemeral test instance) |
 | the links by sign-in | a revoke closes exactly that sign-in's open links, never another device's |
 | live reload, restart needed | a plugin change restarts nothing; a base change is named by the apply and applied by a restart, after which pages reload and Durable resumes the workers |
 

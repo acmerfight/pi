@@ -27,7 +27,9 @@ Where it stands, measured on p3's old base (slayer, Node 26.11.1, the release, U
 
 The margin is about 7 MiB. **A package that adds to the worker says so in its plan, and the memory test's rows of the
 daily run show what it added once it lands.** Known
-costs to plan for: code mode inline adds about 10 MiB after its first script and peaks near the budget; an SSH
+costs to plan for: code mode adds about 9 MiB once its first script ran (the QuickJS wasm compiled, kept for the next),
+9 to 21 MiB settled after more scripts (unexplained, more than this margin), and a worker thread per script while the
+script runs or waits (below, "Code mode"); an SSH
 environment adds under 1 MiB in the worker plus 1.6 MiB for its `ssh` process; a provider's first request loads its
 SDK and Node's HTTP client.
 
@@ -37,6 +39,38 @@ the provider SDKs are bundled and load per provider on first use; the worker's V
 `--gc-memory-reducer-start-delay-ms=8000`, `--managed-zone-memory`, `--expose-gc`); the compile cache flushed after a
 worker starts; images prepared on the worker's own thread with pi-images, whose instance is dropped a second after a
 burst of images and collected then (`gc()`), not at V8's next collection.
+
+## Code mode
+
+Code mode runs each script in a worker thread of its own, with its QuickJS VM (target §6), held while the script runs
+or waits on a gated call (nothing parks: earendil-works/pi#12026). The 55 MiB budget is for settled memory, which code
+mode keeps: `bench/codemode.ts`'s settled rows carry it, the rows while scripts run or wait are figures. Measured once
+on slayer (the release, Node 26.11.1, 10 workers, settled USS, median and range, 2026-12-02, commit 507998148,
+`heavy.sh bench`, peak load 12.8):
+
+| State | MiB |
+| --- | --- |
+| idle, code mode installed and unused | 20.0 (19.9 to 21.9) |
+| after 1 script (the wasm compiled and kept) | 29.4 (28.9 to 30.4) |
+| after 10 scripts | 40.9 (40.4 to 41.4) |
+| after 50 scripts | 32.4 (31.1 to 37.5) |
+| after 100 scripts | 37.0 (32.7 to 37.7) |
+| one script computing | 41.2 (40.6 to 41.9) |
+| three computing at once | 58.8 (58.2 to 59.6) |
+| one waiting on a parked call | 43.0 (42.0 to 45.0) |
+| three waiting | 55.4 (54.7 to 57.1) |
+| peak while they computed or waited | 59.5 (58.8 to 61.1) |
+| after they ended | 39.0 (38.3 to 51.7) |
+
+- **Per script:** about 9 MiB for each further script computing, about 6 for each further one waiting; three at once
+  pass 55 MiB while they run or wait, one does not.
+- **After many scripts:** settled, a worker that ran scripts reads 29 to 41 MiB against 20 idle (39.0 after the
+  computing and waiting ones, up to 51.7): 9 to 21 MiB more, moving by 4 to 11 MiB between 10, 50 and 100 scripts with
+  no trend. Seen, not explained (ended threads' memory, the compiled module, glibc's arenas?); within the budget, but
+  more than its stated margin of about 7 MiB.
+- **No stall:** another conversation of the session answered in 3.6 ms while three scripts computed, 4.5 ms with none.
+- **Times:** a script, send to settled, 84 ms (the first, compiling the wasm, 207 ms); a script with 10 or 100
+  journaled calls replays to its next live call in 38 or 45 ms after a reopen.
 
 ## Other numbers
 
@@ -255,9 +289,21 @@ the harness, the coding tools and a subagent tool: never compare the two.
   14.6 ms, a removal's first commit 0.90 ms, a source's cleanup 1.75 ms; a family member uninstalled with 100 holders of
   its thing 10.0 ms to its last holder (8.06 in T1's polish run above: the index now also builds the make catalog again
   and asks the views where it differs).
+- **The address** (`bench/route.ts`, ERNDL-1254): a navigation as the page makes it, the address parsed into a route
+  and its target's address formatted back, over target §21's table of addresses, in navigations per second and heap
+  bytes allocated per navigation; `--app p3` runs p3's own `routeOf` and `targetPath` (copied into
+  `bench/support/route-p3-side.ts`, as p3 keeps `routeOf` to its module) under the same names. The budget: no slower than
+  p3 (`bench:compare -- --against p3 route`). No numbers yet: the daily run on main records them.
+- **The page's fonts:** the UI's Inter (`/fonts/inter/`, every subset by `unicode-range`, cached a day) adds about
+  50.7 KB to a first page load in a latin script: 2.4 KB of stylesheet and the 48.3 KB latin file; the other subsets
+  load only when the page's text needs them (85 KB for latin-ext, 10-26 KB each for Cyrillic, Greek, Vietnamese).
 - **Bytes on the wire:** none measured per action yet. A UI package sets a budget for its common actions (opening a
   session, switching conversations, a streamed answer) and measures it with `chord.link.bytes`. The page bundle starts
   at about 140 KB gzipped for Chord's web client alone.
+- **The page's base bundle** (`src/web/page.tsx` built as the server builds it, `buildBase` of
+  `@earendil-works/chord/surfaces`, its script gzipped with Node's zlib; ERNDL-1391): 504,638 B gzipped (1,593,812 raw)
+  before the page shared React DOM, Marked and the Base UI parts, 521,367 B (1,648,547 raw) after: +16.7 KB, Marked
+  and the accordion (Elanor uses the other parts already). A page-wide addition measures against this.
 
 ## A kind's numbers
 
@@ -465,7 +511,7 @@ heavy.sh bench -- timeout 7200 npm run bench:compare -- --against p3 runner appl
   to Mario first.
 - Two plugins inlining the same library load it twice per process: share it through a contract or a registry.
 - Open natives (sandboxes, connections) on first use and reuse one per worker; a process or thread per task is
-  expensive.
+  expensive (code mode's thread per script is decided, as p2's: its cost under "Traps").
 - Hot values (streaming text, progress) never go into a table a list reads.
 - No new dependency, flag or process without its expected cost stated in the plan; the daily run's rows show it once
   it lands, and a regression gets a fix item.
@@ -476,7 +522,7 @@ heavy.sh bench -- timeout 7200 npm run bench:compare -- --against p3 runner appl
 | Trap | Cost | Fix |
 | --- | --- | --- |
 | recording every telemetry span (p2) | 1 GB and a third of a core in 15 h on the phone | keep failed or slow traces only |
-| a worker thread per code-mode script (p2) | 10 to 28 MiB per worker | QuickJS inline, opened on first use |
+| a worker thread per code-mode script (p2; p4 decided the same) | about 9 MiB per script computing, 6 per script waiting on a parked call, held while it runs or waits ("Code mode" above) | decided: the budget is for settled memory; parking or an admission cap would bound scripts at once (not built) |
 | several SSH connections opened one after another (p2) | about 2 s on the phone | one connection per worker, reused |
 | the worker sharing a bundle chunk with the server | 5 MiB per worker | a bundle per process |
 | SDKs loaded from `node_modules` instead of bundled | 4 to 5 MiB per worker | bundled, per provider |

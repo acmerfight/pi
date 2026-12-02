@@ -1,10 +1,11 @@
 # Things, workspaces and access: decisions
 
-The decisions behind the target API (`target-api.md`), items 1 to 186, newest
-last, with who decided and why. Later items win over earlier ones; `target-api.md` states the result and wins where an
-old item differs. Items marked RECOMMENDED or "main session, reversible" were decided without Mario and stand unless he
-overturns them. References to review notes and scratch files of the time are kept as names only; those files are not in
-the repo.
+The decisions behind the target API (`target-api.md`), items 1 to 198, newest last (192 and 193 come with the branch
+of [ERNDL-1379 p4: the World: the things layer's in-memory world serving every
+list](https://linear.app/earendil/issue/ERNDL-1379)), with who decided and why. Later items win over earlier ones;
+`target-api.md` states the result and wins where an old item differs. Items marked RECOMMENDED or "main session,
+reversible" were decided without Mario and stand unless he overturns them. References to review notes and scratch files
+of the time are kept as names only; those files are not in the repo.
 
 The items are records of their time and keep its names: the app was p3 until p4 was built from its base ([ERNDL-1295 p4
 skeleton: apps/p4 from p3's base](https://linear.app/earendil/issue/ERNDL-1295), 2026-11-30), so they say `p3`,
@@ -743,11 +744,13 @@ problem and recommendation.
      same on every host: types of a kind, things of a kind here.
 151. DECIDED (Mario): one workspace kind with the shared `Workspace` contract and ticks; workspace types differ by data
      (leaf, create input, view, what they make). `leaf` stays (no `holds`).
-152. DECIDED (Mario): the session's conversation part is the agent thing (`harness.agent`): one per session, made by the
+152. Its kind's name, plugin and data are amended by 196.
+     DECIDED (Mario): the session's conversation part is the agent thing (`harness.agent`): one per session, made by the
      session type, holding the session's agents (main and subagents); ticks Read, Send, Stop, Model & location, Archive.
      Reverses decision 76. The session's worker is the agent thing's host. (The Archive tick goes: archived is a
-     workspace's, 183.)
-153. DECIDED (Mario): a workspace type makes its seed things in code after its commit (`made`, retried until done);
+     workspace's, 183. Model & location is Configure, `configure`, and Send and Stop include Read: 190, 191.)
+153. Its seed things and `made` are superseded by 195 (`fixed` stays, made in the workspace's own commit).
+     DECIDED (Mario): a workspace type makes its seed things in code after its commit (`made`, retried until done);
      `fixed: true` on that create makes a thing that can't be unlinked and goes with its workspace; one fixed thing per
      kind per workspace. No declarative seeds, no `parts`, no `bound`.
 154. DECIDED (Mario): apps show flat settings screens per level (app, project, session) mapped onto things: reading the
@@ -776,7 +779,8 @@ problem and recommendation.
      complete request-bound in one commit; secrets: vault bound at put, only the file member now, raw machines get
      no bindings; the owner's Manage permissions can't be withheld; subtraction-only defaults restored on make/link;
      rework step 5 = inbox, vault, preferences; members no step builds removed from the doc.
-161. DECIDED (main session, 2026-11-28 night, review rounds 3-4; reversible, for Mario): the agent kind's worker
+161. Its `SessionRows` part is superseded by 194, its session workspace owning the session row and worker folder by 196.
+     DECIDED (main session, 2026-11-28 night, review rounds 3-4; reversible, for Mario): the agent kind's worker
      placement is a built-in exception (no placement option for third parties); the worker passes the admitted caller
      and the server rechecks its ticks at the write; SessionRows has flat params and applies admission on A before
      any filter/count/paging (shells listed apart); an agent's Manage people/permissions writes go through
@@ -803,14 +807,14 @@ problem and recommendation.
      may", the modal "Share". Setup agents: agents may hold Manage people and Manage ticks (decision 81) and their calls
      go straight through, no approval gate (withdraws that part of 160/161); documented footgun: Send on a session whose
      agent holds management ticks gives those rights through the agent; Who may warns when giving such Send to others.
-164. Its family parts are superseded by 184 and 185. DECIDED (main session, 2026-11-28, review round 5; reversible): a
-     management-only listing gives Hide/Link/Manage ticks holders bare rows of everything here (kinds with no people
-     tick become manageable); Manage people and Manage ticks go only to a named session's agent, never the Agents row;
-     one server projection resolves a session's fixed agent thing for the route, the worker and SessionModels; explicit
-     model changes (also at spawn) go through the agent thing's steer method; group membership changes and invites share
-     one manager check (Manage people in the managing workspace for workspace-managed groups); a login's Manage is "sign
-     in again", removal is Link; one view precedence (?view=, personal choice, setView, inherited app, first
-     family-member view, Settings).
+164. Its family parts are superseded by 184 and 185; its steer method is the Configure tick's, `configure`: 191.
+     DECIDED (main session, 2026-11-28, review round 5; reversible): a management-only listing gives Hide/Link/Manage
+     ticks holders bare rows of everything here (kinds with no people tick become manageable); Manage people and Manage
+     ticks go only to a named session's agent, never the Agents row; one server projection resolves a session's fixed
+     agent thing for the route, the worker and SessionModels; explicit model changes (also at spawn) go through the
+     agent thing's steer method; group membership changes and invites share one manager check (Manage people in the
+     managing workspace for workspace-managed groups); a login's Manage is "sign in again", removal is Link; one view
+     precedence (?view=, personal choice, setView, inherited app, first family-member view, Settings).
 165. CURRENT CHOICE (Mario, 2026-11-28: "fine for now", no timers; revisited in ERNDL-1240's pass): deletion uses option R as an internal mechanism of the things layer (the API doesn't
      change; improvable later): the pending row stays while calls on the thing run; `thingServer` counts running calls
      per thing; the `deleted` hook runs again when the last ends (no timers); a row left at start gets one final run;
@@ -826,7 +830,8 @@ problem and recommendation.
      linkableOf/managedThingsOf/childrenOf, ManageDialog people/settings parts; server people writes become internal.
      Kept: again (MCP tool lists, skills folders), effect, showsThings, setView, provider-managed groups, ticksVersion,
      preference migrate, defineRegistry for apps, ManageDialog share/things, session.things, nearestOf.
-167. DECIDED (main session, 2026-11-28, closing the tutorial's gaps; reversible; its family parts superseded by 184 and
+167. Its marking-read and pins parts are superseded by 194, its `things.seeds` table by 195.
+     DECIDED (main session, 2026-11-28, closing the tutorial's gaps; reversible; its family parts superseded by 184 and
      185): the target API (`target-api.md`)
      declares what the tutorial found missing, following main and Chord:
      - **Events:** a kind declares `events: { name: Schema }`; a tick gives an event like any member, one no tick gives
@@ -886,7 +891,8 @@ problem and recommendation.
      and checked at the make. So `session.make` always answers the held thing (`{ thing, held }`) or fails for an
      ordinary reason (Make lost meanwhile, the parent gone); decision 167's `notHeld`/`why` answer is withdrawn.
      (Amended by 170: no extra check that the agent would be let in on the new thing.)
-169. Its family parts are superseded by 184 and 185. DECIDED (main session, 2026-11-28, tutorial review round 2;
+169. Its family parts are superseded by 184 and 185, its session lists' end flags by 194.
+     DECIDED (main session, 2026-11-28, tutorial review round 2;
      reversible):
      - **One end flag per session list:** `useSessionRows` and `useSessionRowsOf` answer
        `moreAfter: { list: boolean; shells: boolean }` instead of one `moreAfter`; a list's "more" button shows only when
@@ -900,7 +906,8 @@ problem and recommendation.
        config only).
      - **Reference marks and exports:** `useNames` loses *(reference)* (the tutorial teaches it); `/v1/worker` names
        `lazyStream`, which main already exports there (`apps/p3/src/api/v1/worker.ts`).
-170. DECIDED (Mario, 2026-11-28, approving the main session's recommendations):
+170. Its (c) is superseded by 195 (no seeds: people make a project's defaults).
+     DECIDED (Mario, 2026-11-28, approving the main session's recommendations):
      - **(a) No extra make check:** the check added to 168 (in the commit, that the agent would be let in on the new
        thing, else `forbidden`) is dropped, and 168 amended. Why: a thing just made has no grant rows, so no ✕ can apply
        to it; the ceiling (only kinds that give agents a tick) already guarantees `held`. A make stays refusable for
@@ -921,8 +928,9 @@ problem and recommendation.
 
 ## Kinds as Chord contracts (Mario and the main session, 2026-11-29)
 
-172. Its family parts are superseded by 184 and 185. DECIDED (Mario, 2026-11-29, D149 in the p4 decision log; the main
-     session's answers D161 and D163): **a kind's ticks are part of its Chord contract.**
+172. Its family parts are superseded by 184 and 185, its `resolved` by 195.
+     DECIDED (Mario, 2026-11-29, recorded in the main session's decision log, with the main session's answers): **a
+     kind's ticks are part of its Chord contract.**
      - **Ticks in Chord:** Chord's remote contracts declare `ticks` (each a `label` and what it `gives`: members and
        other ticks), replacing Chord's grantable members and flags
        ([ERNDL-1304 Chord: ticks in remote contracts](https://linear.app/earendil/issue/ERNDL-1304)). A member some tick gives exists for a caller only
@@ -976,45 +984,44 @@ problem and recommendation.
 
 ## The UI item: Super Admin, views, routes and the pane grid (Mario and the designer, 2026-11-29 and 30)
 
-175. Its family parts are superseded by 184 and 185. DECIDED (Mario: D174, D186, D194 in the p4 decision log; the
-     designer `ux-admin`'s answers taken for him under D195, logged as D197 to D226, D245, D247 and D251 (U58-U60) with
-     the U-numbers; the issues approved by three reviewers, D227; the main session's D246):
+175. Its family parts are superseded by 184 and 185, its one home view by 189. DECIDED (Mario, 2026-11-29 and 30, his
+     answers on the design; the designer's answers to the design's questions taken for him; the issues approved by three
+     reviewers; the main session's on the archived lists):
      - **No launcher; Super Admin is home and Pi's view** (Mario: "don't think we need the launcher, just the super
        admin view. full tree on the left, whatever is selected on the right, itself a panel grid"): `/` shows the base's
        home view (`homeView`, Super Admin) over the person's topmost workspaces, for everyone; `things.pi` names the
        family-wide `things.admin` as its own view. Super Admin's right side is a pane grid of tabs, one per target,
        closed only by hand; it is also the developer's view (the owner's Plugins node, tab and chip over
-       `control.plugins`, D194.12, D208).
-     - **Nested grids** (Mario, D186): an app view in a tab runs as it is, its own grid nested; no full-page button; the
-       tree collapses. `PaneLayout` chooses its form by its own width and scopes drops to its own layout; each grid's
-       layout is the person's, per device and host (D194.8).
-     - **Each view owns its piece of the address through its host** (D194.3; hosting by piece, U31): the base owns the
-       front and `?view=`; `ViewRoute`, `RouteShape` (`opens` names the View menu's owner, U5), `HostedView`,
-       `useHostedRoute`, `useViewHost().openTarget` (U30, U39; named apart from Chord React's `useHost`, U52). Addresses
-       pin their view (U5); closing a tab is no Back step (D194.5); sheets are the one Back step without an address,
-       owned by `useSheet` (U17, U27).
-     - **The view order with named steps** (U22): the address's view, the remembered choice (preferences), Opens with,
-       the inherited app (only if the app shows this family member and every one between, U18), its own view, Settings.
-       Only Super Admin tabs resolve by it; an app's main area shows its registry entry's `Pane`; a `nests: false` view
-       never runs inside a host (U13).
-     - **An app view is declared as data** (F-M4): `app: "<viewId>"` on the family member; `Workspace.info.app` (`view`,
-       `familyMember`, `workspace`, `highest`, `between`) from the index, the workspace itself included (U25, U32); an
-       app decides which workspaces it shows through its own registry (D194.4, U16, U33, `AppEntry` U47), an
-       `AppRegistry` its page facet serves with `composeAppEntries` (U53), and its rail follows it (U54); an app view's
-       first segment is the base's, and the base checks it (U38, U51). The coding app's start is an empty state, its
-       new-session form a sheet (U55, U56). App links name the app's own workspace for every reader (Mario, D217: the
-       hidden-names rule hides names, not ids).
-     - **The things layer's reads and writes the UI needs:** `moveThing` in one commit (Mario, D194.11; U4),
-       `unlinkThing`'s optional `expect` and its `removed`/`deleted` answer (U4, D235), `onlyHere` (D194.11), `fixed` on
-       every thing row (U42, U48), `useWorkspacePeople` (F-M3), `useLocate` (U14, U26), the lists' `archived` filter
-       without counts and one tagged `archived` shape (D228 with its addenda, U50, D246; the archived property itself is
-       [ERNDL-1246 p4: The workspace family and its members things.pi, things.plain,
-       sessions.session](https://linear.app/earendil/issue/ERNDL-1246)'s item). A Super Admin tab is keyed by its
-       target, its face and pieces its state (U57). No counts anywhere a reader could learn of what they may not open
-       (U10); a denied target's name never reaches the DOM (U9).
-     - **Start in applies only to a page load at `/`** (F-M5); the remembered choice and Start in are built with the
-       preferences (D205).
-     - **Agent tools for showing things are not designed now** (Mario, D216: "agent tools for opening shit is a separate
+       `control.plugins`, Mario).
+     - **Nested grids** (Mario): an app view in a tab runs as it is, its own grid nested; no full-page button; the tree
+       collapses. `PaneLayout` chooses its form by its own width (superseded by 188: by the viewport) and scopes drops
+       to its own layout; each grid's layout is the person's, per device and host (Mario).
+     - **Each view owns its piece of the address through its host** (Mario; hosting by piece, the designer): the base
+       owns the front and `?view=`; `ViewRoute`, `RouteShape` (`opens` names the View menu's owner), `HostedView`,
+       `useHostedRoute`, `useViewHost().openTarget` (named apart from Chord React's `useHost`). Addresses pin their
+       view; closing a tab is no Back step (Mario); sheets are the one Back step without an address, owned by
+       `useSheet`.
+     - **The view order with named steps** (the designer): the address's view, the remembered choice (preferences),
+       Opens with, the inherited app (only if the app shows this family member and every one between), its own view,
+       Settings. Only Super Admin tabs resolve by it; an app's main area shows its registry entry's `Pane`; a
+       `nests: false` view never runs inside a host.
+     - **An app view is declared as data** (the reviewers): `app: "<viewId>"` on the family member;
+       `Workspace.info.app` (`view`, `familyMember`, `workspace`, `highest`, `between`) from the index, the workspace
+       itself included; an app decides which workspaces it shows through its own registry (Mario; its entries extend
+       `AppEntry`), an `AppRegistry` its page facet serves with `composeAppEntries`, and its rail follows it; an app
+       view's first segment is the base's, and the base checks it. The coding app's start is an empty state, its
+       new-session form a sheet. App links name the app's own workspace for every reader (Mario: the hidden-names rule
+       hides names, not ids).
+     - **The things layer's reads and writes the UI needs:** `moveThing` in one commit (Mario), `unlinkThing`'s
+       optional `expect` and its `removed`/`deleted` answer, `onlyHere` (Mario), `fixed` on every thing row,
+       `useWorkspacePeople` (the reviewers), `useLocate`, the lists' `archived` filter without counts and one tagged
+       `archived` shape (the main session; the archived property itself is [ERNDL-1246 p4: The workspace family and its
+       members things.pi, things.plain, sessions.session](https://linear.app/earendil/issue/ERNDL-1246)'s item). A
+       Super Admin tab is keyed by its target, its face and pieces its state. No counts anywhere a reader could learn of
+       what they may not open; a denied target's name never reaches the DOM.
+     - **Start in applies only to a page load at `/`** (the reviewers); the remembered choice and Start in are built
+       with the preferences.
+     - **Agent tools for showing things are not designed now** (Mario: "agent tools for opening shit is a separate
        issue not to be designed now"; [ERNDL-1314 p4: agent tools for showing things to people (design
        later)](https://linear.app/earendil/issue/ERNDL-1314)): grids are the person's only.
      The issues: [ERNDL-1254 p4: Workspace views, the View menu, routes and the pane
@@ -1246,7 +1253,9 @@ problem and recommendation.
      removal needs it). Why: a share's guest who wrote one note became a permanent person with a live sign-in; and
      removing Mario's wife must not drop the kids she put into Family. Rejected: the acting person as the rows' source
      (their own removal or a cleanup by it would take back what they did for others).
-183. Its family parts are superseded by 184 and 185. DECIDED (main session with Mario's direction on archiving,
+183. Its family parts are superseded by 184 and 185, its `resolved` by 195. Amended on ERNDL-1379's branch: archived
+     means unreadable until restored, through `archiveWorkspace` (with `removeWorkspace`, a workspace's own methods).
+     DECIDED (main session with Mario's direction on archiving,
      2026-11-30 to 2026-12-01; built in ERNDL-1246): **the workspace family's makes, moving and archiving.**
      - **`makes` is computed in the access index,** on the caller's own answer for a workspace, from the Make rows and
        one make catalog per generation of the kinds and family members (installed in the index's queue like kinds; the
@@ -1329,7 +1338,8 @@ problem and recommendation.
        in plain lists.
      - 61 amended: the add dialog groups kinds by interface (the owner's heading), then by plugin.
 
-185. DECIDED (Mario, 2026-12-01: "why did we put workspaces on the things table?"): **workspaces leave
+185. Its `resolved?` is superseded by 195.
+     DECIDED (Mario, 2026-12-01: "why did we put workspaces on the things table?"): **workspaces leave
      `things.things`; workspace kinds.** Workspaces are no things in the object model, and decision 59's reuse (views,
      Settings, rename, ticks) comes from `Target` dispatch, not from sharing a row. A workspace's line in
      `things.workspaces` holds its workspace kind, name, view and maker; `defineWorkspace(name, { leaf, agent?, makers,
@@ -1371,3 +1381,201 @@ problem and recommendation.
        failed leaves its person without one and a retry is a new person (several uses make distinct people by design); a
        several-use link can't be revoked before it expires (at most 90 days); a browser signed in as a person and lured
        to a link is put in as themself (a link always comes from someone with Manage people there).
+187. DECIDED (Mario, 2026-11-30, with the code-mode item, ERNDL-1252): **a tool behind code mode declares what
+     scripts get back.** A kind part's tool that is not `direct` must declare `structuredOutputSchema` and return
+     `structuredOutput`, and `HarnessTool`'s type refuses one without; a script always gets a value, never JSON text to
+     parse. A tool with no real output schema (an MCP server's tool, a skill's text) declares `str()` and returns its
+     text as `structuredOutput` on success; an error result leaves it out, so the script's call rejects with the
+     result's text. A direct tool may leave it out (the model reads its `output`). Rejected: a guide's rule only, which
+     a part could forget.
+
+## The page's forms by the viewport (ERNDL-1311, ERNDL-1254, 2026-12-02)
+
+188. DECIDED (Mario, 2026-12-02: "why do we need any measuring code at all"; supersedes the nested-grids item's "by
+     its own width" and target §18's "below 48rem of its own container"): **the page's phone and desktop forms are the
+     viewport's, nothing is measured.** Problem: the Settings view, Who may and the pane grid took their form from their
+     own container's width, which needs measuring; until a `ResizeObserver` reported they guessed, so a phone's
+     Settings view opened every section for a moment and their effects held their lists, and the pane grid mounted its
+     splits before its chips. Each fix of the guess (a measure as the element attaches, before the first paint; no
+     layout box under a hidden host; a reveal into a box of no size) found another edge in review. Options: keep
+     measuring with those cases handled (and the next ones), or the viewport, as the chrome and the sheets already did.
+     Taken: the viewport, `useNarrowViewport()` of `/v1/web` (`matchMedia("(width < 48rem)")`, known before the first
+     render), for the chrome, the sheets, the things layer's components and the pane grid alike. The cost: a narrow
+     pane on a desktop (a Settings view in a 300 px tab) shows the desktop form; where only a look should follow its
+     pane, a CSS container query reflows it, each pane's body being the query container of the view in it. While its
+     owner stays mounted, an open sheet follows the viewport as drawer or modal until it closes, so its history entry
+     is never hidden; an owner the new form replaces (Who may's cards turning into the table) unmounts and takes its
+     sheet and entry with it.
+
+## Home's views (ERNDL-1254's polish, 2026-12-02)
+
+189. DECIDED (Mario, 2026-12-02: "how can i have a different default, like i can for workspaces?"; his example, Max's
+     app switcher as a home view; amends 175's "Super Admin is home"): **home takes several views, chosen as a
+     workspace's are.** `homeView(self, { view, title, View, route? })` registers any number, one per id (a second of an
+     id is reported, the first by plugin name keeps it); Super Admin is one. `/` shows the first match of home's order:
+     a valid `?view=`, the person's remembered choice (with preferences), the install's default, the first home view by
+     plugin name; an id no home view has is skipped; with none registered, "nothing to show yet". It is decided by the
+     same order code as a workspace's (`useViewOrder` with the owner `{ kind: "home" }`), and home addresses pin their
+     view as every address does (`/` becomes `/?view=things.admin`), so a copied home link opens the same view for a
+     reader whose default is another. The install's default is an owner's setting for everyone: one row of the things
+     store (`things.home`), read by every person through `HomeDefault` (`/v1`), its `setView` given by the tick `set` to
+     owners only; an owner sets it from home's View menu ("Use as home for everyone"). Home's View menu lists the home
+     views (no Settings: home has none), once home shows one. A link made for one home view names it (Super Admin's tab
+     keys and its Plugins address carry `?view=things.admin`): under another default the other view would parse the
+     piece. On a phone a View sheet asked for closes when the page's view changes in place (a home view uninstalled
+     while it shows), open or still opening: what it offered was that view's. Rejected: one home view plus Start in;
+     leaving home addresses unpinned (a copied piece would reach another reader's view, which parses it as its own); the
+     default as a column on every workspace line (used on Pi's only, and people not present in Pi never hold its
+     `Workspace`); setting it in Pi's Settings or on `/me` (home's View menu is where home views are chosen); closing
+     only a View sheet left empty (whether a view fills its This tab is known only a commit or more after it shows: a
+     newly mounted component token renders nothing until its registry read answers).
+
+## An editing tick gives the reading one (2026-12-02)
+
+190. DECIDED (Mario, 2026-12-02: "read/write ticks, bit weird that i can have write without read ... shouldn't [write
+     give read]?"): **an editing tick gives the reading one.** A kind with a reading and an editing tick lists the
+     reading tick in the editing one's `gives`, so nobody changes what they can't see: notes'
+     `write: { gives: ["read", "add", "edit", "remove", "setOrder"] }`; instructions', skills' and session defaults'
+     Edit give their Read; the agent thing's Send and Stop give Read. Writing without reading (a drop box) is a tick of
+     its own (`drop: { gives: ["add"] }`), never Write with Read withheld: a ✕ withholds a tick on its own row only, so
+     with Write given, ✕ on Read leaves Read in effect ("given by Write"). Defaults keep the reading tick beside the
+     editing one where withholding the editing tick should leave a reader. Ticks that change plain state or manage (the
+     agent thing's Configure and Archive) are not editing ticks of what Read shows and give no Read: the agents' default
+     Configure must not open every session's transcripts to them. Rejected: listing Read's members again under Write
+     (two lists that drift); leaving Write without Read possible (a writer adding notes they can't see).
+
+191. DECIDED (Mario, 2026-12-02, with item 190): **the agent thing's Model & location tick is Configure,
+     `configure`; every message is Send.** `configure` (label "Configure", a verb as every tick's; "Settings" would
+     read as the Settings view; for people and agents) gives the methods that choose the session's settings
+     (`setModel`, `moveLocation`), never Read; the agents keep it by default. A turn, a steering message during a run
+     and a queued follow-up all need Send, which includes Read (item 190). Renames `steer` and its label "Model &
+     location" (item 152's list of the agent thing's ticks).
+
+## Decided ahead of their code (2026-12-02)
+
+Each item below is decided and written into `target-api.md` now, marked "(ERNDL-NNNN, planned)"; the item it names
+builds it.
+
+194. DECIDED (Mario, 2026-12-02: "useSessionRows no, we have too many of these helpers i hate them", and on who sees a
+     session's activity: presence, option (a); built with [ERNDL-1276 p4: sessions in lists: read marks, unread and
+     status marks over World views](https://linear.app/earendil/issue/ERNDL-1276)): **a sidebar reads sessions as World
+     rows; presence shows a session's activity.** Supersedes 161's `SessionRows` part, 167's marking-read and pins parts
+     and 169's session lists' end flags.
+     - **No session list of the sessions plugin's own:** `SessionRows`, `SessionRowsOf`, `SessionRow`, `ShellRow`,
+       `useSessionRows` and `useSessionRowsOf` go, with no replacement hook. A session is a workspace row of the World
+       with its row facts (`touchedAt`, `attention`) and its kind's summary (`SessionSummary`), which its agent thing
+       publishes after its own commits (196); a sidebar registers World views by name on the server and reads them with
+       the one generic list hook (`useWorldView`), as every list does. No new per-feature helper hook where a generic
+       list or hold serves.
+     - **Presence shows a session's activity:** a person present in a session sees its row with its activity (working,
+       needs you, its last activity, unread), whether or not they are let in on its agent thing; the classification by
+       admission on the agent thing before any filter, order or count, and the shell rows listed apart, go. What the
+       agent thing's ticks guard (the transcript, sending, stopping) stays guarded, and the summary carries no
+       transcript text and no failure's detail. A session that must hide its activity is made private (`shared: false`:
+       people from above hidden), which takes its row away from them entirely. Rejected: a workspace kind gating its row
+       facts behind a tick on its fixed thing, a viewer without it getting the row with default facts (a second
+       admission rule on every view's path, for a case the private session covers).
+     - **Read marks and pins are marks:** unread is the person's `sessions.read-at` mark (the newest answer's time they
+       saw, per session; it only rises) before the summary's `answeredAt`, and a session never marked is not unread; the
+       transcript sets it with the newest answer it shows. Pins stay each app's own, now a mark of the app's plugin
+       (`coding.pinned`), read by the app's own views, instead of a `pinned: string[]` preference read through
+       `SessionRowsOf`.
+195. DECIDED (Mario, 2026-12-02: "drop seeds", then "drop" for what only seeds used; the main session for Coding's fixed
+     coding tools and subagents and for leaving the first-login ask and a project's start folder open; built with
+     [ERNDL-1249 p4: fixed things, private creation and requires](https://linear.app/earendil/issue/ERNDL-1249)): **no
+     seeds; fixed things come with their workspace's own make; workspace kinds lose `resolved`, `making`'s `input`
+     answer and `made`.**
+     Supersedes 153's seeds and `made`, and `resolved` in 172, 183 and 185.
+     - **Seeds go from the design** (none were built): the table `things.seeds` and its keys, `makeThing`'s `seed` and
+       its answers, waiting seeds, `info.seeds` and `ChildRow.seeds`, and the reserved key `@one` (a kind's `one` thing
+       is found as the one thing of its kind its plugin made). Coding's `making` answers its coding tools and subagents
+       as fixed things, so a Coding workspace always has them (built with [ERNDL-1275 p4: Coding app: the coding and
+       project workspace kinds and the app view](https://linear.app/earendil/issue/ERNDL-1275) on these fixed things);
+       people make the defaults, instructions and skills (a project's Defaults and Project rules too) in Settings; other
+       starter things of other plugins' kinds come back as their own design (ERNDL-1408, below). Rejected:
+       keeping seeds for the agent thing alone (a retried `made`, a seed key and seed states to make one thing that can
+       be made in the same commit).
+     - **Fixed things:** a workspace kind's `making` names its fixed things
+       (`fixed: [{ kind, name, input, without? }]`); each kind's `making` runs before the commit, and one commit writes
+       the workspace, its maker's rows and every fixed thing (marked `fixed`, linked there only, its kind's default
+       ticks but its `without`). It is the only way a fixed thing exists; Link elsewhere, unlink and move are refused
+       for every caller; it goes with the workspace. A session's agent thing is one; Coding's coding tools and
+       subagents are two more. Rejected:
+       `makeThing(..., { fixed: true })` after the commit (a session without its agent thing between two commits, and a
+       retry that must find it again: what seeds solved).
+     - **Workspace kinds have one `input` schema and no `made`:** `making` resolves inside itself and answers
+       `showsPeople`, `showsThings`, `view`, `without`, `requires` and `fixed`, never `input`; the make stores no
+       pending input. Thing kinds keep their hooks, a fixed thing's kind's `made` included. Rejected: keeping an
+       after-commit path, retried until done, that no workspace kind uses. Starter things that aren't fixed, and work
+       after a workspace's make, come back as their own design ([ERNDL-1408 p4: starter things an app's workspace comes
+       with (not fixed), and work after a workspace's make](https://linear.app/earendil/issue/ERNDL-1408)). Open, with
+       [ERNDL-1275 p4: Coding app: the coding and project workspace kinds and the app
+       view](https://linear.app/earendil/issue/ERNDL-1275): where the coding app asks for its first login, and what
+       reads a project's start folder (its make input), both of which `made` did.
+     - Private creation and `requires` stay: the workspace, its switches, its maker's rows and its fixed things in one
+       commit, the requirements rechecked in it.
+196. DECIDED (Mario, 2026-12-02: "stuff on agent seems fine"; the main session's answers on the plan; built with
+     [ERNDL-1250 p4: The agent thing and SessionAgent](https://linear.app/earendil/issue/ERNDL-1250)): **the agent thing
+     owns the session's data.** Amends 152's kind name and placement and 161's "the session workspace owns the session
+     row and worker folder".
+     - **One plugin owns the session:** the agent kind is `sessions.agent`, declared and served by the sessions plugin
+       beside the session workspace kind, the session defaults, the store, the facts, the waker and the sweep; it also
+       serves the base's `SessionAgent`. Rejected: `harness.agent` with a server facet in the harness plugin writing
+       another plugin's kind's facts.
+     - **Its own store:** the kind's tables, keyed by thing with the session as an indexed column, hold what people and
+       agents chose (model, location, per-conversation settings), what the worker reported (run states, conversations,
+       newest message and answer, next wake), the report fence and the session's own folder; SQL only, nothing cached.
+       A's `making` writes its row and makes the folder; the session workspace kind writes nothing and has no
+       `deleted`. `SessionConfig` and the separate sessions store go. Rejected: a sessions store behind `SessionConfig`
+       read by the agent thing (two owners of one session's data, a contract only between them).
+     - **Reports through `OwnAgent`** (the name `SessionFacts` goes: facts are the World's rows), fenced in the report's
+       transaction: a stale incarnation is refused against the base's record of the session's current worker (Chord's
+       incarnation is an identity and can't order two workers), a new one starts with a whole report, then changes in
+       `seq` order. Rejected: "another incarnation is newer" (silently wrong under a wrap that delivers late).
+     - **Facts after the commit:** a report whose facts differ publishes the session's row facts and summary after A's
+       commit; at the plugin's start one pass compares A's rows with the World's and publishes only the stale ones.
+       Rejected: a persisted job per publication (a record and a finish commit on the hot path); a published counter on
+       A's row (a second commit per report).
+     - **The waker** reads A's own rows (working, next wake) and skips archived sessions; an archived session's worker
+       learns its work ended from the session no longer held (`SessionSettings.ended`), aborts, refuses sends and ends
+       by the idle stop.
+197. DECIDED (Mario, 2026-12-02: "yes"; built with [ERNDL-1404 p4: kinds declare no view ids; the page's registration is
+     the one list](https://linear.app/earendil/issue/ERNDL-1404)): **kinds declare no view ids.** `defineThing`'s and
+     `defineWorkspace`'s `views` repeated what `thingPage` and `workspacePage` register; nothing on the server read it,
+     and its only uses were a load check and typing `ThingPart`'s `part`. Taken: the page's registration is the one list
+     (the first its default); `app` stays as data, `workspacePage` refusing a kind whose `app` it doesn't register;
+     `ThingPart`'s `part` is `"Settings" | string`, an unregistered id rendering nothing. Rejected: keeping the declared
+     list for a type check on cross-plugin embeds (a second copy of every kind's views).
+
+## The page's history: one entry per stack of sheets, one owner of navigation (ERNDL-1271, 2026-12-02)
+
+198. DECIDED (Mario, 2026-12-02, on the main session's recommendation, after review rounds kept finding holes in one
+     entry per sheet and then in recovering moves that did not happen; the direction rule: main session, after a
+     reviewer's case): **the open sheets are one history entry, only the history owner touches navigation, and a dead
+     sheets' entry is passed in the direction travelled.**
+     - **One entry per stack.** The open sheets, a modal stack, are one history entry with the page's address and a
+       marker: the first sheet pushes it and shows once that push was made, a sheet above pushes nothing, an inner
+       sheet's close closes only it and moves nothing, the last one's goes back to the entry under the stack, and a
+       navigation with sheets open replaces the stack's entry with its page. Back closes the whole stack: with a dialog
+       open inside another (Share's party picker, Add over What is here), Back closes both, the inner one's own close
+       only it. Rejected: one entry per sheet (every inner close a traversal, every landing on a marker classified, a
+       navigation choosing a path by depth, a refused write compensated; each a place where a waiting move and the
+       sheets' state parted).
+     - **Only the history owner touches navigation.** Page code moves the history only through `navigate`, `redirect`,
+       a view's route and `useSheet`, never through the History or Navigation API itself, and never cancels or
+       intercepts a navigation (no `navigate` listener with `preventDefault()` or `intercept()`), so every traversal
+       the owner starts commits unless the person's own Back or Forward overtakes it. A write the browser refuses (it
+       throws: a rate limit, a state's size) is reported, nothing more; one it silently ignores is outside the
+       contract, like a veto. Rejected: a rule per way a move can fail to happen (a guard cancelling the owner's push
+       or close, a push past the browser's rate limit, a refused first keying), each with its own bookkeeping; none is
+       a case p4 or a real plugin makes.
+     - **A dead stack entry is passed in the direction travelled.** A stack's entry with no stack open on it (Forward
+       onto it, a reload, a restored tab) never reopens a sheet: reached forward (the destination's index past the
+       entry left, any forward jump) with an entry after it, the page goes on to that entry; otherwise (Back, a
+       backward jump, a reload, the last entry) to the entry under the stack. A page loaded on one reads the direction
+       from `navigation.activation` (Chrome 123; earlier, the entry under the stack, as after a reload). The page sees
+       only its own origin's entries, so Forward past a dead entry reaches only p4's own pages; another site's page
+       after it is reached through the browser's history menu. Example: Home, the account sheet open, `/me` typed in
+       the address bar: Back lands on the dead entry and goes to Home, Forward lands on it and goes on to `/me`.
+       Rejected: always going to the entry under the stack (Forward could never pass a dead entry with a page after
+       it); `history.forward()` where the page sees no next entry (a dead entry that is truly the last would stay).

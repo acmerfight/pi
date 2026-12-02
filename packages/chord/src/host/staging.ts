@@ -18,6 +18,7 @@ import { NO_ITEMS } from "../lists.ts";
 import type { Registry, RegistryProvider } from "../registries/index.ts";
 import { checkProvider, type RegistryValueSource } from "../registries/internal.ts";
 import type { DeclaredSpec } from "../store/cache.ts";
+import { CommitFeed } from "../store/cache-commit.ts";
 import { checkExposedOnce } from "../store/column-set.ts";
 import { checkLiveQuery } from "../store/live-query.ts";
 import type { Query } from "../store/query.ts";
@@ -34,6 +35,7 @@ import { followedOver } from "./follow-over.ts";
 import { checkListRule, followedMemberNode, listNode, type ReadNode } from "./member-reads.ts";
 import { grantedImplementation, notOwnOrdered, reexposedOrdered } from "./members.ts";
 import type { ChordObject, LocalContract, RemoteContract, Served, ServedAdmission } from "./object.ts";
+import { notWritable } from "./ordered-source.ts";
 import type { Presence } from "./presence.ts";
 import {
 	firstOf,
@@ -441,10 +443,16 @@ class RecordingSelf {
 		const definition = this.#tableHandles.get(table);
 		if (definition === undefined) throw undeclaredTable(label, "cache");
 		const store = this.#assertPersistable(`cache of "${definition.name}"`);
-		this.#caches ??= new AttemptCaches(store);
+		// Never loaded: its caches adopt no commit, so their commit feed tells nothing.
+		this.#caches ??= new AttemptCaches(store, new CommitFeed());
 		const sqlName = tableSqlName(served.contract.name, definition.name);
 		// Plugin code: the spec is checked as declaration input.
 		return this.#caches.declare(definition, sqlName, spec as DeclaredSpec, label) as never;
+	}
+
+	/** A commit listener: inert, as the staging's caches are (nothing it stages adopts a commit). */
+	subscribeCommit(_listener: unknown): void {
+		this.#assertDeclaring("subscribeCommit");
 	}
 
 	liveQuery(query: unknown, args: unknown, range: unknown): never {
@@ -523,8 +531,10 @@ class RecordingSelf {
 		return INERT;
 	}
 
-	ordered(): never {
+	ordered(first?: unknown, second?: unknown): never {
 		this.#assertDeclaring("ordered");
+		// Over an input (an attach after it): a writable, here staging's own; anything else is refused.
+		if (typeof second === "function" && first !== INERT_WRITABLE) throw notWritable(this.#object.label);
 		this.#ownOrdered ??= inert();
 		// Its handle, typed as every recording handle is (`inert`).
 		return this.#ownOrdered as never;

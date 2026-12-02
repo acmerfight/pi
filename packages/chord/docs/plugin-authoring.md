@@ -207,6 +207,15 @@ observer.advance({ kind: "value", value: view.records, ops: [["p", [], at, 1, []
   until the next value; a failed call or a failed end of your runtime fails the source (`follow_failed`). Both reach
   `onError` a microtask later, once the failing call is applied: a handler that corrects your runtime there (drops the
   record it could not read, supplies a fallback) makes ordinary calls, each applied in its own right.
+- **Rows of what was typed: an input.** A search (a picker, "link a thing") is one list object per open screen whose
+  rows depend on the query. Make the query a writable of the source and attach for it: `self.ordered(typed, (query,
+  observer, ctx) => attach(query, observer, ctx))`, with a method that sets it (`search: async (q) => { typed.set(q);
+  return null; }`). Each new value lets go of the attachment, every list over the member starts again at a first page
+  of the new rows (a `more` asked meanwhile, also right after the search in the same turn, is a page of them), and
+  holders see one replacement once the new rows came; an input overtaken while it attached is never shown. Don't
+  switch attachments by hand, and don't make a list object per keystroke. The input is the source's attempt's: its
+  restart is another input (its lists open a first page of the writable's initial value), so a page re-sends its
+  search when its hold becomes live. Example 96.
 
 ## Tables in memory: cached tables
 
@@ -227,8 +236,9 @@ host.serve(Store, (_params, self) => {
 });
 ```
 
-- **Metadata only.** A cache holds every row of its table in memory (the target is at most 300 bytes a row for ids,
-  paths and flags; a links row with four indexes measures 518 B today, `benchmarks.md`, "Cached tables").
+- **Metadata only.** A cache holds every row of its table in memory: a links row of two key columns, three more and
+  four indexes measures 518 B, each part's cost listed in `benchmarks.md`, "Cached tables" (about 29 B a row per
+  shared index entry, 77 B per one-row entry).
   Content (texts, JSON) stays on disk: a `json(...)` column is cached only when listed, a `host(...)` column never.
 - **Keep only what you read: `map`.** The cache can hold your own compact record of each row instead of the row:
   ```ts
@@ -250,8 +260,28 @@ host.serve(Store, (_params, self) => {
   other records by their ids, never by object (a record is replaced at every change of its row). To expose a mapped
   cache through a `cached(...)` member, give `map` a `schema` of exactly the record's fields, at every depth (each
   member of a union, nested objects, array elements). `intern` works without `map` too, for `str()` columns.
+- **Keep only the live rows: `where`.** A table that flags rows (archived, 0 while live) need not keep the flagged ones
+  in memory. Declare the table index the load reads by, the `where`'s columns (the key follows in every index):
+  ```ts
+  const Links = defineTable("links", {
+  	version: 1,
+  	columns: { workspace: str(), thing: str(), path: str(), archivedAt: int() },
+  	key: ["workspace", "thing"],
+  	indexes: { live: ["archivedAt"] }, // the load's index: without it the cache is refused
+  });
+  const links = self.cache(self.table(Links), {
+  	where: { archivedAt: 0 }, // only live rows
+  	columns: ["workspace", "thing", "path"], // the flag need not be cached
+  	indexes: { here: byEq("workspace") },
+  });
+  ```
+  A write that sets the flag (one bulk `updateWhere` for a whole project) takes its rows out: the feeds see each as a
+  deletion, its memory goes; setting it back brings them in as inserts. Other bulk writes read back only the kept
+  rows, so the archive costs them nothing. `map` never sees a row outside the `where`. A `cached(...)` member's facts
+  declare the same `where`. A `where` on a leading part of the key needs no index of its own: the primary key serves.
 - **Nothing to report.** Write as always; the commit step reads every changed row back and the cache adopts it after
-  `COMMIT`, a bulk `updateWhere` or `deleteWhere` included. An `update` of uncached columns costs the cache nothing.
+  `COMMIT`, a bulk `updateWhere` or `deleteWhere` included. An `update` of columns the cache neither caches nor names
+  in its `where` costs it nothing.
 - **Indexes are declarations** over the row's own cached columns: `byEq(...columns, { where? })`, `byPrefix(column, {
   eq?, where? })` (paths: a row under every `/`-ending prefix, its own included; with `eq`, within equal values of
   those columns, read `get(prefix, ...values)`), ordered `{ by: byEq(...), order }`. No functions, no other table's
@@ -260,12 +290,28 @@ host.serve(Store, (_params, self) => {
 - **Entry reads are live:** `index(...).get(...)` gives the entry's own map and `ordered(...).rows(...)` its own
   array, changed in place at each commit (an entry growing from one row to two, or back, is a new map; an emptied entry
   is dropped, a later one is new; no entry gives a shared empty one). Read them now and don't keep them across turns:
-  call `get` or `rows` again.
+  call `index(...).get` or `ordered(...).rows` again.
+- **Every row: `rows()`.** `cache.rows()` iterates every row the cache holds, each once, in no stated order, with no
+  copy: a directory of every person needs no index kept only to walk it (`for (const person of persons.rows())`). It
+  is live like the entry reads: iterate it now. Inside a step check, `read(cache).rows()` includes the group's earlier
+  steps, but it walks every row inside the commit step, which holds the store's commit queue (and, when an earlier step
+  changed this cache, every key it changed too, allocating per key): in a check, read by `get` and indexes where they
+  answer, and keep `rows()` for the owner's own reads.
 - **Follow your cache's commits** with `cache.subscribe((changes) => …)`: once per commit that changed it, with each
   row's `{ key, before, after }` typed as the cache's rows (`undefined`: absent), after every cache of the commit
   adopted it (read any of them: they show the whole commit); it returns the removal. It runs inside the commit's
   publication: read caches there, but don't write: a `self.tx` inside it rejects `invalid/reentrant`. A listener that
   throws is removed and reported (`listener_error`). It ends with the attempt: a restart's factory subscribes again.
+- **Follow a whole commit** with `self.subscribeCommit((commit) => …)` in the factory when your memos read several of
+  your caches: once per commit that changed any of them, after all of them adopted it and their per-table listeners
+  ran, with `commit.changes(cache)` for each of your caches (empty when the commit left it unchanged). Update a memo
+  there, not in a per-table listener, which runs while a later table of the same commit is still to be told. Declare it
+  before or after the caches. The same rules hold: read, don't write; a throw removes it; it ends with the attempt.
+  ```ts
+  const members = self.cache(t.members, {});
+  const ticks = self.cache(t.ticks, { indexes: { of: byEq("workspace", "person") } });
+  self.subscribeCommit((commit) => world.apply(commit.changes(members), commit.changes(ticks)));
+  ```
 - **A permission and its write as one decision:** `tx.check((read) => …)` runs in the commit step before the writes,
   over the caches as the commit finds them; throw to refuse (the object stays live). A check is synchronous: it may
   not return a promise. Inside a check read through `read` (`read(cache)`, `read(ref.facts)`); a cache read directly
@@ -273,8 +319,8 @@ host.serve(Store, (_params, self) => {
 - **Other plugins read your caches** through a `cached(...)` member that declares what they may read: `cachedFacts({
   links: { row: LinkRow, key: ["workspace", "thing"], indexes: { here: byEq("workspace") } } })`. Your cache must have
   that key and those indexes, of the same forms (it may have more of its own); renaming one is a new contract. Holders
-  get a read handle with no reads of its own, typed by the declaration: a step check's `read` reads it (and the queries
-  served from memory, when they land).
+  get a read handle with no reads of its own, typed by the declaration: only a step check's `read` reads it (`get`, the
+  declared indexes, `rows()`).
 
 ## Who may do what: admission
 
